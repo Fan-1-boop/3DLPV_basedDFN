@@ -1,0 +1,113 @@
+reference:
+  stage12c_config: configs/stage12c_wide_soc_benchmark.yaml
+  stage12c_summary_json: reports/stage12c_wide_soc_benchmark/full/summary.json
+  stage7_config: configs/stage7_soc_estimator.yaml
+
+input:
+  thermal_lpv_model_dir: models/thermal_lpv_output_blending
+  stage12c_trace_dir: data/stage12c_wide_soc_benchmark/full
+
+output:
+  report_dir: reports/stage12d_observer_parameter_optimization
+  figure_dir: figures/stage12d_observer_parameter_optimization
+
+baseline:
+  tolerance:
+    median_soc_rmse: 1.0e-6
+    p90_soc_rmse: 1.0e-6
+    median_voltage_rmse_v: 1.0e-6
+    warning_count: 0
+
+fixed_observer:
+  min_abs_slope_v_per_soc: 0.2
+  slope_step_soc: 0.005
+  soc_bounds: [0.0, 1.0]
+  default_dt_s: 1.0
+  capacity_scale: 1.0
+
+search:
+  seed: 120260
+  sobol_trials: 128
+  local_top_k: 10
+  local_min_total_trials: 32
+  top_validation_count: 20
+  final_candidate_count: 3
+  parameters:
+    gain:
+      low: 0.02
+      high: 0.20
+      scale: linear
+    residual_filter_tau_s:
+      low: 0.5
+      high: 10.0
+      scale: log
+    max_abs_soc_correction_per_step:
+      low: 5.0e-4
+      high: 1.0e-2
+      scale: log
+    current_bias_filter_tau_s:
+      low: 3.0
+      high: 30.0
+      scale: log
+    temperature_filter_tau_s:
+      low: 5.0
+      high: 90.0
+      scale: log
+
+anchors:
+  - label: baseline
+    gain: 0.10
+    residual_filter_tau_s: 2.0
+    max_abs_soc_correction_per_step: 1.0e-3
+    current_bias_filter_tau_s: 10.0
+    temperature_filter_tau_s: 30.0
+  - label: anchor_soc_first
+    gain: 0.05
+    residual_filter_tau_s: 2.0
+    max_abs_soc_correction_per_step: 5.0e-3
+    current_bias_filter_tau_s: 10.0
+    temperature_filter_tau_s: 30.0
+  - label: anchor_balanced
+    gain: 0.075
+    residual_filter_tau_s: 2.0
+    max_abs_soc_correction_per_step: 5.0e-3
+    current_bias_filter_tau_s: 10.0
+    temperature_filter_tau_s: 30.0
+  - label: anchor_voltage_first
+    gain: 0.10
+    residual_filter_tau_s: 2.0
+    max_abs_soc_correction_per_step: 5.0e-3
+    current_bias_filter_tau_s: 10.0
+    temperature_filter_tau_s: 30.0
+
+splits:
+  tuning:
+    fresh_main: [hppc_validation, dst_like_dynamic, low_soc_high_current]
+    aging_stress: [hppc_validation, dst_like_dynamic]
+    sensor_bias: [hppc_validation]
+    temperature_bias: [dst_like_dynamic]
+
+objective:
+  weights:
+    median_soc_rmse: 1.0
+    p90_soc_rmse: 0.5
+    median_voltage_rmse_v: 0.3
+    warning_count: 0.2
+    median_saturation_fraction: 0.1
+  penalties:
+    fresh_soc_relative_degradation: 2.0
+    temperature_bias_soc_relative_degradation: 3.0
+    sensor_bias_warning_delta: 0.2
+
+constraints:
+  warning_count_max: 38
+  p90_soc_rmse_relative_max: 1.02
+  fresh_soc_rmse_relative_max: 1.05
+  temperature_bias_soc_rmse_relative_max: 1.08
+  median_saturation_fraction_max: 0.10
+  fresh_max_lpv_clip_count: 0
+  fresh_max_temperature_clip_count: 0
+
+acceptance:
+  median_voltage_rmse_improvement_min_fraction: 0.05
+  median_soc_rmse_improvement_min_fraction: 0.05

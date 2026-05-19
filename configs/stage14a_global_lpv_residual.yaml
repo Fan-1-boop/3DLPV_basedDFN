@@ -1,0 +1,40 @@
+reference:
+  stage7_config: configs/stage7_soc_estimator.yaml
+
+input:
+  thermal_lpv_model_dir: models/thermal_lpv_output_blending
+
+output:
+  model_dir: models/global_lpv_residual_stage14a
+  report_dir: reports/stage14a_global_lpv_residual
+
+training_data:
+  trace_dirs:
+    - data/stage12c_wide_soc_benchmark/full
+    - data/stage12c_wide_soc_benchmark/pilot
+  include_suites:
+    - fresh_main
+  exclude_substrings: []
+  deduplicate_groups: true
+  max_traces:
+  time_column: time_s
+  current_column: true_current_a
+  soc_column: true_soc
+  temperature_column: cell_temperature_k
+  voltage_column_priority:
+    - noiseless_voltage_v
+    - measured_voltage_v
+
+split:
+  validation_fraction: 0.25
+  seed: stage14a_global_lpv_residual_v1
+
+model:
+  type: global_lpv_arx_residual
+  residual_lag_order: 2
+  input_lag_order: 3
+  ridge_lambda: 1.0e-4
+  residual_clip_abs_v: 0.20
+
+thermal_online:
+  temperature_filter_tau_s: 30.0

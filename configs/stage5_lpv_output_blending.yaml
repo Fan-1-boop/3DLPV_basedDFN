@@ -1,0 +1,50 @@
+input:
+  rom_dir: models/loewner_rom_grid
+  frequency_response_dir: models/frequency_response_grid
+  target_output: voltage_terminal
+  required_order: 4
+
+output:
+  model_dir: models/lpv_output_blending
+  report_dir: reports/stage5_lpv
+
+discretization:
+  method: zoh
+  dt_s: 1.0
+
+scheduling:
+  soc_grid: [0.10, 0.20, 0.30, 0.50, 0.70, 0.80, 0.90]
+  c_rate_grid: [-2.0, -1.0, 0.0, 1.0, 2.0]
+  out_of_bounds: clip
+
+online:
+  current_bias_filter_tau_s: 30.0
+  state_update: all_local_roms
+  schedule_c_rate_source: slow_bias_current
+  dynamic_input: current_minus_slow_bias_current
+  baseline_schedule: SOC_and_slow_bias_c_rate
+  input_signal: current_minus_slow_bias_current
+  current_sign_convention: "PyBaMM convention: positive current is discharge."
+  voltage_prediction: "baseline_voltage(SOC, slow_bias_C-rate) + bilinear_blended_dynamic_voltage(current - slow_bias_current)"
+
+validation:
+  relative_error_floor: 1.0e-12
+  grid_regression_max_abs_error: 1.0e-10
+  grid_regression_max_rel_error: 1.0e-10
+  continuity_soc_samples: 41
+  continuity_c_rate_samples: 41
+  continuity_frequency_hz: 0.2
+  time_smoke:
+    duration_s: 120.0
+    initial_soc: 0.50
+    segments:
+      - duration_s: 10.0
+        c_rate: 0.0
+      - duration_s: 30.0
+        c_rate: 1.0
+      - duration_s: 20.0
+        c_rate: -0.5
+      - duration_s: 30.0
+        c_rate: 2.0
+      - duration_s: 30.0
+        c_rate: 0.0

@@ -1,0 +1,69 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1800" height="980" viewBox="0 0 1800 980">
+<rect width="100%" height="100%" fill="white"/>
+<style>text{font-family:"Microsoft YaHei","SimSun",sans-serif;fill:#000;} .title{font-size:32px;font-weight:600;} .bt{font-size:25px;font-weight:600;} .txt{font-size:20px;} .arr{font-size:22px;}</style>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="5" refY="5" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,5 L0,10 z" fill="#000"/></marker><marker id="arrowDown" markerWidth="10" markerHeight="10" refX="5" refY="9" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,0 L5,10 z" fill="#000"/></marker></defs>
+<rect x="24" y="20" width="862" height="930" fill="white" stroke="black" stroke-width="2" stroke-dasharray="14 7"/>
+<rect x="914" y="20" width="862" height="930" fill="white" stroke="black" stroke-width="2" stroke-dasharray="14 7"/>
+<text class="title" x="455" y="63" text-anchor="middle">离线阶段：高保真驱动的轻量化端电压模型构建</text>
+<text class="title" x="1345" y="63" text-anchor="middle">在线阶段：SOC估计器设计与实时递推</text>
+<rect x="80" y="95" width="750" height="122" fill="white" stroke="black" stroke-width="3"/>
+<text class="bt" x="455" y="125" text-anchor="middle">[高保真电化学热模型]</text>
+<text class="txt" x="455" y="163" text-anchor="middle">基于P2D/DFN电化学模型并耦合集总热模型；</text>
+<text class="txt" x="455" y="187" text-anchor="middle">在不同SOC、C-rate和温度工况下仿真端电压、SOC变化、温度变化及动态极化特性。</text>
+<line x1="455" y1="217" x2="455" y2="227" stroke="black" stroke-width="3" marker-end="url(#arrowDown)"/>
+<rect x="80" y="245" width="750" height="122" fill="white" stroke="black" stroke-width="3"/>
+<text class="bt" x="455" y="275" text-anchor="middle">[三维工作点频域响应提取]</text>
+<text class="txt" x="455" y="302" text-anchor="middle">在SOC、C-rate和温度构成的三维网格上进行直流预偏置；</text>
+<text class="txt" x="455" y="326" text-anchor="middle">从同一预偏置状态运行直流基线仿真和叠加小信号扰动仿真；</text>
+<text class="txt" x="455" y="350" text-anchor="middle">通过两条仿真轨迹逐点相减，得到电流扰动至端电压的频域响应。</text>
+<line x1="455" y1="367" x2="455" y2="377" stroke="black" stroke-width="3" marker-end="url(#arrowDown)"/>
+<rect x="80" y="395" width="750" height="122" fill="white" stroke="black" stroke-width="3"/>
+<text class="bt" x="455" y="425" text-anchor="middle">[Loewner端电压降阶]</text>
+<text class="txt" x="455" y="463" text-anchor="middle">对各工作点的端电压频域响应进行Loewner数据驱动降阶；</text>
+<text class="txt" x="455" y="487" text-anchor="middle">经稳定性检查和稳定化处理，得到局部端电压保稳降阶模型。</text>
+<line x1="455" y1="517" x2="455" y2="527" stroke="black" stroke-width="3" marker-end="url(#arrowDown)"/>
+<rect x="80" y="545" width="750" height="122" fill="white" stroke="black" stroke-width="3"/>
+<text class="bt" x="455" y="575" text-anchor="middle">[三维热调度LPV输出融合]</text>
+<text class="txt" x="455" y="602" text-anchor="middle">保留各局部降阶模型的独立状态并同步推进；</text>
+<text class="txt" x="455" y="626" text-anchor="middle">根据当前SOC、慢偏置电流对应的调度C-rate和滤波温度确定融合权重；</text>
+<text class="txt" x="455" y="650" text-anchor="middle">融合端电压动态补偿量，并结合三维基线端电压表形成预测模型。</text>
+<line x1="455" y1="667" x2="455" y2="677" stroke="black" stroke-width="3" marker-end="url(#arrowDown)"/>
+<rect x="80" y="695" width="750" height="122" fill="white" stroke="black" stroke-width="3"/>
+<text class="bt" x="455" y="725" text-anchor="middle">[估计器参数包导出]</text>
+<text class="txt" x="455" y="752" text-anchor="middle">导出工作点网格、三维基线电压表、局部降阶模型矩阵和容量参数；</text>
+<text class="txt" x="455" y="776" text-anchor="middle">同时导出慢偏置、温度滤波、残差滤波、残差增益</text>
+<text class="txt" x="455" y="800" text-anchor="middle">以及SOC校正限幅等在线估计器参数。</text>
+<rect x="970" y="95" width="750" height="122" fill="white" stroke="black" stroke-width="3"/>
+<text class="bt" x="1345" y="125" text-anchor="middle">[输入采集与调度变量更新]</text>
+<text class="txt" x="1345" y="152" text-anchor="middle">采集实时电流、端电压和温度信号；</text>
+<text class="txt" x="1345" y="176" text-anchor="middle">更新慢偏置电流和滤波温度，确定调度C-rate；</text>
+<text class="txt" x="1345" y="200" text-anchor="middle">将瞬时电流与慢偏置电流的差值作为动态输入。</text>
+<line x1="1345" y1="217" x2="1345" y2="227" stroke="black" stroke-width="3" marker-end="url(#arrowDown)"/>
+<rect x="970" y="245" width="750" height="122" fill="white" stroke="black" stroke-width="3"/>
+<text class="bt" x="1345" y="275" text-anchor="middle">[SOC主状态预测]</text>
+<text class="txt" x="1345" y="313" text-anchor="middle">根据输入电流和估计容量进行积分递推；</text>
+<text class="txt" x="1345" y="337" text-anchor="middle">由库仑计量得到SOC主趋势，作为估计器的物理主状态。</text>
+<line x1="1345" y1="367" x2="1345" y2="377" stroke="black" stroke-width="3" marker-end="url(#arrowDown)"/>
+<rect x="970" y="395" width="750" height="122" fill="white" stroke="black" stroke-width="3"/>
+<text class="bt" x="1345" y="425" text-anchor="middle">[三维LPV端电压预测]</text>
+<text class="txt" x="1345" y="452" text-anchor="middle">推进邻近工作点的局部端电压降阶模型状态；</text>
+<text class="txt" x="1345" y="476" text-anchor="middle">按照SOC、调度C-rate和滤波温度进行输出融合；</text>
+<text class="txt" x="1345" y="500" text-anchor="middle">由基线端电压和端电压动态补偿量得到预测端电压。</text>
+<line x1="1345" y1="517" x2="1345" y2="527" stroke="black" stroke-width="3" marker-end="url(#arrowDown)"/>
+<rect x="970" y="545" width="750" height="122" fill="white" stroke="black" stroke-width="3"/>
+<text class="bt" x="1345" y="575" text-anchor="middle">[端电压残差SOC校正]</text>
+<text class="txt" x="1345" y="602" text-anchor="middle">计算实测端电压与预测端电压之间的残差并进行低通滤波；</text>
+<text class="txt" x="1345" y="626" text-anchor="middle">根据基线端电压对SOC的局部灵敏度换算SOC校正量；</text>
+<text class="txt" x="1345" y="650" text-anchor="middle">结合残差增益和单步限幅得到本周期SOC校正量。</text>
+<line x1="1345" y1="667" x2="1345" y2="677" stroke="black" stroke-width="3" marker-end="url(#arrowDown)"/>
+<rect x="970" y="695" width="750" height="122" fill="white" stroke="black" stroke-width="3"/>
+<text class="bt" x="1345" y="725" text-anchor="middle">[SOC输出与状态递推]</text>
+<text class="txt" x="1345" y="752" text-anchor="middle">将SOC主趋势与SOC校正量叠加，并进行SOC边界限幅；</text>
+<text class="txt" x="1345" y="776" text-anchor="middle">输出最终SOC估计值、预测端电压、残差、调度变量和诊断信息；</text>
+<text class="txt" x="1345" y="800" text-anchor="middle">将当前状态作为下一采样周期的递推初值。</text>
+<line x1="830" y1="756" x2="970" y2="756" stroke="black" stroke-width="3" marker-end="url(#arrow)"/>
+<text class="arr" x="900" y="742" text-anchor="middle">轻量化参数包</text>
+<polyline points="1720,756 1750,756 1750,156 1720,156" fill="none" stroke="black" stroke-width="3"/>
+<polygon points="1720,156 1736,146 1736,166" fill="black"/>
+<text class="arr" x="1747" y="470" text-anchor="middle" transform="rotate(-90 1747 470)">状态递推</text>
+</svg>

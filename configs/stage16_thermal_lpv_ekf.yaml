@@ -1,0 +1,96 @@
+reference:
+  stage12c_config: configs/stage12c_wide_soc_benchmark.yaml
+  stage13_config: configs/stage13_thermal_aging_mismatch.yaml
+
+input:
+  isothermal_lpv_model_dir: models/lpv_output_blending
+  thermal_lpv_model_dir: models/thermal_lpv_output_blending
+  global_lpv_residual_model_dir: models/global_lpv_residual_stage14a
+  global_lpv_sid_residual_model_dir: models/global_lpv_sid_residual_stage14b
+  global_lpv_sid_strict_residual_model_dir: models/global_lpv_sid_strict_residual_stage14b
+
+output:
+  stage12c_data_dir: data/stage16_thermal_lpv_ekf/stage12c
+  stage12c_report_dir: reports/stage16_thermal_lpv_ekf/stage12c
+  stage12c_figure_dir: figures/stage16_thermal_lpv_ekf/stage12c
+  stage13_data_dir: data/stage16_thermal_lpv_ekf/stage13
+  stage13_report_dir: reports/stage16_thermal_lpv_ekf/stage13
+
+methods:
+  stage12c:
+    - coulomb_integral_baseline
+    - ecm_2rc_ekf
+    - thermal_voltage_observer
+    - thermal_voltage_ekf_observer
+    - global_lpv_residual_observer
+    - global_lpv_sid_residual_observer
+    - global_lpv_sid_strict_residual_observer
+  stage13:
+    - coulomb_integral_baseline
+    - isothermal_voltage_observer
+    - thermal_voltage_observer
+    - thermal_voltage_ekf_observer
+    - global_lpv_residual_observer
+    - global_lpv_sid_residual_observer
+    - global_lpv_sid_strict_residual_observer
+
+thermal_lpv_ekf:
+  initial_soc_std: 0.03
+  initial_voltage_bias_std_v: 0.002
+  process_soc_std_per_sqrt_s: 0.00003
+  process_voltage_bias_std_v_per_sqrt_s: 0.00005
+  measurement_voltage_std_v: 0.010
+  max_abs_voltage_bias_v: 0.08
+  min_abs_dv_dsoc_v: 0.02
+  max_abs_soc_correction_per_step: 0.005
+  innovation_clip_v: 0.08
+
+validation:
+  ekf_max_cov_trace_warn: 1.0
+  ekf_fallback_count_warn: 0
+
+stage13_smoke:
+  profile: mid_soc_pulse
+  temperature_c: 25.0
+  initial_error: 0.0
+  capacity_scale: 0.95
+  lli_offset: 0.0
+  resistance_scale: 1.20
+
+tuning:
+  run_set: pilot
+  suite: fresh_main
+  profile: all
+  temperature_c: all
+  methods:
+    - thermal_voltage_observer
+    - thermal_voltage_ekf_observer
+  score:
+    voltage_ratio_weight: 0.35
+    warning_excess_weight: 0.15
+    fallback_weight: 0.50
+  candidate_sets:
+    - name: conservative_v1
+      initial_voltage_bias_std_v: 0.002
+      process_voltage_bias_std_v_per_sqrt_s: 0.00001
+      measurement_voltage_std_v: 0.015
+    - name: tuned_pilot_soc_v1
+      initial_voltage_bias_std_v: 0.002
+      process_voltage_bias_std_v_per_sqrt_s: 0.00005
+      measurement_voltage_std_v: 0.010
+    - name: tuned_pilot_balanced_v1
+      initial_voltage_bias_std_v: 0.002
+      process_voltage_bias_std_v_per_sqrt_s: 0.00005
+      measurement_voltage_std_v: 0.012
+    - name: moderate_bias_v1
+      initial_voltage_bias_std_v: 0.003
+      process_voltage_bias_std_v_per_sqrt_s: 0.00005
+      measurement_voltage_std_v: 0.015
+    - name: loose_bias_v1
+      initial_voltage_bias_std_v: 0.005
+      process_voltage_bias_std_v_per_sqrt_s: 0.00005
+      measurement_voltage_std_v: 0.012
+    - name: high_bias_guard_v1
+      initial_voltage_bias_std_v: 0.010
+      process_voltage_bias_std_v_per_sqrt_s: 0.00010
+      measurement_voltage_std_v: 0.010

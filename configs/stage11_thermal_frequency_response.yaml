@@ -1,0 +1,12 @@
+base_stage3_config: configs/stage3_frequency_response.yaml
+
+parameter_set: Chen2020
+
+model_options:
+  thermal: lumped
+
+temperatures_c: [15.0, 25.0, 35.0, 45.0, 50.0]
+
+output:
+  model_root_dir: models/thermal_frequency_response_grid
+  data_root_dir: data/stage11_thermal_frequency_response

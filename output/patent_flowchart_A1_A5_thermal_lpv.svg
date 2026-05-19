@@ -1,0 +1,43 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="2050" viewBox="0 0 1600 2050">
+<rect width="100%" height="100%" fill="white"/>
+<defs><marker id="arrow" markerWidth="10" markerHeight="10" refX="5" refY="9" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,0 L5,10 z" fill="#000"/></marker></defs>
+<rect x="70" y="60" width="1320" height="270" fill="white" stroke="#000" stroke-width="3"/>
+<text x="730" y="157" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">获取高保真电化学热模型；以材料参数、几何结构参数和工况参数为输入，</text>
+<text x="730" y="205" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">在不同SOC、C-rate和温度T工况下仿真，得到端电压、温度变化、SOC变化</text>
+<text x="730" y="253" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">及动态极化特性。</text>
+<line x1="1390" y1="195" x2="1430" y2="195" stroke="#000" stroke-width="2"/>
+<rect x="1430" y="166" width="72" height="58" fill="white" stroke="#000" stroke-width="2"/>
+<text x="1466" y="206" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="30" fill="#000">A1</text>
+<line x1="730" y1="330" x2="730" y2="407" stroke="#000" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="70" y="455" width="1320" height="270" fill="white" stroke="#000" stroke-width="3"/>
+<text x="730" y="552" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">在SOC、C-rate和温度T构成的三维工作点网格上执行端电压小信号频域响应提取；</text>
+<text x="730" y="600" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">分别运行纯直流基线仿真和直流叠加小信号扰动仿真，基于两条轨迹的</text>
+<text x="730" y="648" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">逐点差值得到输入电流扰动至端电压的频域响应。</text>
+<line x1="1390" y1="590" x2="1430" y2="590" stroke="#000" stroke-width="2"/>
+<rect x="1430" y="561" width="72" height="58" fill="white" stroke="#000" stroke-width="2"/>
+<text x="1466" y="601" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="30" fill="#000">A2</text>
+<line x1="730" y1="725" x2="730" y2="802" stroke="#000" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="70" y="850" width="1320" height="270" fill="white" stroke="#000" stroke-width="3"/>
+<text x="730" y="947" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">采用Loewner数据驱动降阶方法对各工作点的端电压频域响应进行降阶；</text>
+<text x="730" y="995" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">经过稳定性检查和稳定化处理，得到对应SOC、C-rate和温度工作点附近</text>
+<text x="730" y="1043" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">输入电流扰动至端电压动态响应的局部端电压保稳降阶模型。</text>
+<line x1="1390" y1="985" x2="1430" y2="985" stroke="#000" stroke-width="2"/>
+<rect x="1430" y="956" width="72" height="58" fill="white" stroke="#000" stroke-width="2"/>
+<text x="1466" y="996" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="30" fill="#000">A3</text>
+<line x1="730" y1="1120" x2="730" y2="1197" stroke="#000" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="70" y="1245" width="1320" height="270" fill="white" stroke="#000" stroke-width="3"/>
+<text x="730" y="1342" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">基于局部端电压保稳降阶模型构建三维热调度LPV端电压预测模型；</text>
+<text x="730" y="1390" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">根据当前SOC、慢偏置电流对应的调度C-rate和滤波温度T确定融合权重，</text>
+<text x="730" y="1438" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">由三维基线端电压与加权端电压动态补偿量得到预测端电压。</text>
+<line x1="1390" y1="1380" x2="1430" y2="1380" stroke="#000" stroke-width="2"/>
+<rect x="1430" y="1351" width="72" height="58" fill="white" stroke="#000" stroke-width="2"/>
+<text x="1466" y="1391" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="30" fill="#000">A4</text>
+<line x1="730" y1="1515" x2="730" y2="1592" stroke="#000" stroke-width="3" marker-end="url(#arrow)"/>
+<rect x="70" y="1640" width="1320" height="270" fill="white" stroke="#000" stroke-width="3"/>
+<text x="730" y="1737" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">构建SOC主状态预测与端电压残差校正模型；由输入电流积分得到SOC主趋势，</text>
+<text x="730" y="1785" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">根据实测端电压与预测端电压的残差以及基线电压对SOC的局部灵敏度，</text>
+<text x="730" y="1833" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="34" fill="#000">生成限幅SOC校正量并输出最终SOC估计值。</text>
+<line x1="1390" y1="1775" x2="1430" y2="1775" stroke="#000" stroke-width="2"/>
+<rect x="1430" y="1746" width="72" height="58" fill="white" stroke="#000" stroke-width="2"/>
+<text x="1466" y="1786" text-anchor="middle" font-family="Microsoft YaHei, SimSun, sans-serif" font-size="30" fill="#000">A5</text>
+</svg>

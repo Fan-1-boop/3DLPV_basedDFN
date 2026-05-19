@@ -1,0 +1,105 @@
+parameter_set: Chen2020
+
+model_options:
+  thermal: isothermal
+
+input:
+  lpv_model_dir: models/lpv_output_blending
+
+output:
+  data_dir: data/stage6_time_domain_validation
+  report_dir: reports/stage6_time_domain_validation
+
+fidelities:
+  smoke:
+    var_pts:
+      x_n: 6
+      x_s: 4
+      x_p: 6
+      r_n: 6
+      r_p: 6
+
+  medium_high:
+    var_pts:
+      x_n: 40
+      x_s: 20
+      x_p: 40
+      r_n: 40
+      r_p: 40
+
+solver:
+  default: casadi
+  casadi:
+    mode: safe
+    rtol: 1.0e-8
+    atol: 1.0e-10
+  idaklu:
+    rtol: 1.0e-8
+    atol: 1.0e-10
+
+sampling:
+  dt_s: 1.0
+
+profiles:
+  mid_soc_pulse:
+    description: "Off-grid mid-SOC pulse with mild discharge and charge."
+    initial_soc: 0.55
+    segments:
+      - duration_s: 60.0
+        c_rate: 0.0
+      - duration_s: 60.0
+        c_rate: 0.5
+      - duration_s: 60.0
+        c_rate: 0.0
+      - duration_s: 60.0
+        c_rate: -0.5
+      - duration_s: 60.0
+        c_rate: 0.0
+
+  offgrid_dynamic:
+    description: "Off-grid current sequence spanning charge and discharge scheduling cells."
+    initial_soc: 0.65
+    segments:
+      - duration_s: 40.0
+        c_rate: -0.75
+      - duration_s: 40.0
+        c_rate: 0.25
+      - duration_s: 40.0
+        c_rate: 1.25
+      - duration_s: 40.0
+        c_rate: 0.75
+      - duration_s: 40.0
+        c_rate: 0.0
+
+  low_soc_discharge:
+    description: "Low-SOC off-grid discharge pulse near the lower SOC side."
+    initial_soc: 0.25
+    segments:
+      - duration_s: 30.0
+        c_rate: 0.0
+      - duration_s: 90.0
+        c_rate: 1.5
+      - duration_s: 60.0
+        c_rate: 0.0
+
+  high_soc_mild_charge:
+    description: "High-SOC mild charge pulse intended to avoid the upper cutoff."
+    initial_soc: 0.75
+    segments:
+      - duration_s: 30.0
+        c_rate: 0.0
+      - duration_s: 90.0
+        c_rate: -0.5
+      - duration_s: 60.0
+        c_rate: 0.0
+
+metrics:
+  rest_c_rate_threshold: 1.0e-9
+  rmse_warn_v: 0.03
+  max_abs_warn_v: 0.10
+  dynamic_rmse_warn_v: 0.05
+
+diagnostics:
+  compare_scheduling_modes:
+    - instant_current
+    - slow_bias_current

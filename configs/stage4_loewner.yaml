@@ -1,0 +1,26 @@
+input:
+  frequency_response_dir: models/frequency_response_grid
+  required_fidelity: medium_high
+  required_frequency_profile: default
+  target_output: voltage_terminal
+
+output:
+  rom_dir: models/loewner_rom_grid
+  report_dir: reports/stage4_loewner
+
+loewner:
+  export_order: 4
+  scan_orders: [2, 3, 4, 5, 6]
+  drop_lowest_frequency_count: 1
+  feedthrough_high_frequency_points: 3
+  relative_error_floor: 1.0e-12
+
+stability:
+  reflect_unstable_poles: true
+  stable_real_floor: 1.0e-8
+  pole_pair_tolerance: 1.0e-7
+
+quality_thresholds:
+  fit_max_rel_error: 0.05
+  fit_mean_rel_error: 0.02
+

@@ -1,0 +1,46 @@
+reference:
+  stage10_config: configs/stage10_thermal_truth.yaml
+  stage6_config: configs/stage6_time_domain_validation.yaml
+  stage7_config: configs/stage7_soc_estimator.yaml
+
+input:
+  isothermal_lpv_model_dir: models/lpv_output_blending
+  thermal_lpv_model_dir: models/thermal_lpv_output_blending
+  global_lpv_residual_model_dir: models/global_lpv_residual_stage14a
+  global_lpv_sid_residual_model_dir: models/global_lpv_sid_residual_stage14b
+  global_lpv_sid_strict_residual_model_dir: models/global_lpv_sid_strict_residual_stage14b
+
+output:
+  data_dir: data/stage13_thermal_aging_mismatch
+  report_dir: reports/stage13_thermal_aging_mismatch
+
+methods:
+  - coulomb_integral_baseline
+  - isothermal_voltage_observer
+  - thermal_voltage_observer
+  - global_lpv_residual_observer
+  - global_lpv_sid_residual_observer
+  - global_lpv_sid_strict_residual_observer
+
+truth_model:
+  type: synthetic_thermal_lpv_capacity_inventory_resistance_mismatch
+  capacity_scale: [0.90, 0.95, 1.00]
+  lli_initial_soc_offset: [-0.03, 0.0, 0.03]
+  resistance_scale: [1.00, 1.20]
+  voltage_generation: "fresh thermal LPV baseline scheduled at aged truth SOC and Stage 10 cell temperature; dynamic voltage scaled by resistance_scale"
+
+validation:
+  profiles:
+    - mid_soc_pulse
+    - offgrid_dynamic
+    - low_soc_discharge
+    - high_soc_mild_charge
+  temperature_c: [15.0, 25.0, 35.0, 45.0]
+  initial_soc_errors: [0.0]
+  fidelity: medium_high
+  voltage_rmse_warn_v: 0.03
+  max_abs_voltage_residual_warn_v: 0.10
+  soc_rmse_warn: 0.05
+
+thermal_online:
+  temperature_filter_tau_s: 30.0

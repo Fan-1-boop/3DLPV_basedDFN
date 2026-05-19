@@ -1,0 +1,53 @@
+input:
+  stage17_replay_trace_dir: data/stage17_spme_dynamic_surrogate_ekf/full/replay_traces
+  stage17_summary_csv: reports/stage17_spme_dynamic_surrogate_ekf/full/summary.csv
+
+output:
+  data_dir: data/stage18_three_model_comparison
+  report_dir: reports/stage18_three_model_comparison
+  figure_dir: figures/stage18_three_model_comparison
+
+methods:
+  spme_dynamic_surrogate_ekf:
+    display_name: SPMe+EKF
+  thermal_voltage_observer:
+    display_name: 3DLPV+电压残差校正
+
+truth:
+  display_name: 高保真DFN模型
+  soc_column: true_soc
+  voltage_column: noiseless_voltage_v
+  temperature_column: cell_temperature_k
+
+expected:
+  full_case_count: 228
+
+validation:
+  voltage_rmse_warn_v: 0.03
+  max_abs_voltage_residual_warn_v: 0.10
+  soc_rmse_warn: 0.05
+  ekf_max_cov_trace_warn: 1.0
+
+figures:
+  dpi: 180
+  representative_cases:
+    fresh_dynamic:
+      title: fresh动态载荷
+      suite: fresh_main
+      profile: dst_like_dynamic
+    fresh_constant_1c:
+      title: fresh长1C放电
+      suite: fresh_main
+      profile: constant_1c_discharge
+    temperature_bias:
+      title: 温度观测偏差
+      suite: temperature_bias
+      profile: low_soc_high_current
+    sensor_bias:
+      title: 传感器偏置
+      suite: sensor_bias
+      profile: fuds_like_dynamic
+    aging_stress:
+      title: 老化失配
+      suite: aging_stress
+      profile: constant_1c_discharge

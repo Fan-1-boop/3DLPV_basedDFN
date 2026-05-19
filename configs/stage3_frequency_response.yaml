@@ -1,0 +1,126 @@
+parameter_set: Chen2020
+
+model_options:
+  thermal: isothermal
+
+grid:
+  soc_points: [0.10, 0.20, 0.30, 0.50, 0.70, 0.80, 0.90]
+  c_rates: [-2.0, -1.0, 0.0, 1.0, 2.0]
+
+fidelities:
+  smoke:
+    var_pts:
+      x_n: 6
+      x_s: 4
+      x_p: 6
+      r_n: 6
+      r_p: 6
+
+  medium_high:
+    var_pts:
+      x_n: 40
+      x_s: 20
+      x_p: 40
+      r_n: 40
+      r_p: 40
+
+solver:
+  default: casadi
+  casadi:
+    mode: safe
+    rtol: 1.0e-8
+    atol: 1.0e-10
+  idaklu:
+    rtol: 1.0e-8
+    atol: 1.0e-10
+
+workpoint:
+  prebias_duration_s: 60.0
+  prebias_output_dt_s: 1.0
+  target_soc_at_response_start: true
+
+events:
+  disable_voltage_cutoff_events_for_identification: true
+
+frequency_profiles:
+  default:
+    f_min_by_abs_c_rate_hz:
+      0.0: 1.0e-3
+      1.0: 1.0e-2
+      2.0: 5.0e-2
+    f_max_hz: 1.0
+    num_frequencies: 18
+    cycles_at_f_min: 2
+    max_response_duration_s: 200.0
+    samples_per_highest_frequency: 20
+    min_sample_rate_hz: 1.0
+    max_soc_drift: 0.02
+    ac_amplitude_fraction_of_1c: 0.02
+    input_fft_min_fraction: 1.0e-8
+
+  smoke:
+    f_min_by_abs_c_rate_hz:
+      0.0: 1.0e-2
+      1.0: 2.0e-2
+      2.0: 5.0e-2
+    f_max_hz: 0.2
+    num_frequencies: 5
+    cycles_at_f_min: 2
+    max_response_duration_s: 200.0
+    samples_per_highest_frequency: 20
+    min_sample_rate_hz: 1.0
+    max_soc_drift: 0.02
+    ac_amplitude_fraction_of_1c: 0.02
+    input_fft_min_fraction: 1.0e-8
+
+lockin_validation:
+  enabled: true
+  amplitude_error_threshold: 0.02
+  sample_soc_points: [0.20, 0.50, 0.80]
+  sample_c_rates: [-1.0, 0.0, 1.0]
+  frequency_indices: [0, -1]
+  outputs_to_check: [voltage_terminal]
+
+outputs:
+  scalar:
+    - name: voltage_terminal
+      variable: Terminal voltage [V]
+    - name: ocv_battery
+      variable: Battery open-circuit voltage [V]
+    - name: cs_surf_n_xavg
+      variable: X-averaged negative particle surface concentration [mol.m-3]
+    - name: cs_avg_n
+      variable: Average negative particle concentration [mol.m-3]
+    - name: cs_surf_p_xavg
+      variable: X-averaged positive particle surface concentration [mol.m-3]
+    - name: ce_xavg
+      variable: X-averaged electrolyte concentration [mol.m-3]
+    - name: eta_n_xavg
+      variable: X-averaged negative electrode reaction overpotential [V]
+    - name: eta_p_xavg
+      variable: X-averaged positive electrode reaction overpotential [V]
+    - name: j_n_xavg
+      variable: X-averaged negative electrode interfacial current density [A.m-2]
+    - name: j_p_xavg
+      variable: X-averaged positive electrode interfacial current density [A.m-2]
+
+  position_sampled:
+    - name: ce
+      variable: Electrolyte concentration [mol.m-3]
+      positions: [x0, xLn, xSepMid, xLp, xL]
+    - name: cs_surf_n
+      variable: Negative particle surface concentration [mol.m-3]
+      positions: [x0, xLn]
+    - name: cs_surf_p
+      variable: Positive particle surface concentration [mol.m-3]
+      positions: [xLp, xL]
+    - name: eta_n
+      variable: Negative electrode reaction overpotential [V]
+      positions: [x0, xLn]
+    - name: eta_p
+      variable: Positive electrode reaction overpotential [V]
+      positions: [xLp, xL]
+
+output:
+  model_dir: models/frequency_response_grid
+  data_dir: data/stage3_frequency_response

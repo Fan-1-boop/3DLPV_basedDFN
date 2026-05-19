@@ -1,0 +1,34 @@
+input:
+  rom_root_dir: models/thermal_loewner_rom_grid
+  target_output: voltage_terminal
+  required_order: 4
+
+output:
+  model_dir: models/thermal_lpv_output_blending
+  report_dir: reports/stage11_thermal_lpv
+
+discretization:
+  method: zoh
+  dt_s: 1.0
+
+scheduling:
+  temperature_grid_k: [288.15, 298.15, 308.15, 318.15, 323.15]
+  soc_grid: [0.10, 0.20, 0.30, 0.50, 0.70, 0.80, 0.90]
+  c_rate_grid: [-2.0, -1.0, 0.0, 1.0, 2.0]
+  out_of_bounds: clip
+
+online:
+  current_bias_filter_tau_s: 30.0
+  temperature_filter_tau_s: 30.0
+  state_update: all_local_roms
+  schedule_c_rate_source: slow_bias_current
+  schedule_temperature_source: slow_filtered_cell_temperature
+  dynamic_input: current_minus_slow_bias_current
+  baseline_schedule: SOC_slow_bias_C_rate_and_temperature
+  current_sign_convention: "PyBaMM convention: positive current is discharge."
+  voltage_prediction: "baseline_voltage(SOC, slow_bias_C-rate, slow_temperature) + trilinear_blended_dynamic_voltage(current - slow_bias_current)"
+
+validation:
+  relative_error_floor: 1.0e-12
+  grid_regression_max_abs_error: 1.0e-10
+  grid_regression_max_rel_error: 1.0e-10

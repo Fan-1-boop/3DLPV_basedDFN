@@ -1,0 +1,39 @@
+parameter_set: Chen2020
+
+model_options:
+  thermal: isothermal
+
+fidelities:
+  medium_high:
+    var_pts:
+      x_n: 40
+      x_s: 20
+      x_p: 40
+      r_n: 40
+      r_p: 40
+    solver:
+      name: IDAKLUSolver
+      rtol: 1.0e-8
+      atol: 1.0e-8
+
+output:
+  data_dir: data/stage1
+  figure_dir: figures/stage1
+  period: 10 seconds
+
+protocols:
+  cc:
+    description: 1C constant-current discharge from full SOC to lower voltage cut-off.
+    initial_soc: 1.0
+    experiment:
+      - Discharge at 1C until 2.5 V
+
+  pulse:
+    description: Rest, discharge pulse, rest, charge pulse, rest for dynamic baseline validation.
+    initial_soc: 0.8
+    experiment:
+      - Rest for 10 minutes
+      - Discharge at 1C for 2 minutes
+      - Rest for 10 minutes
+      - Charge at 0.5C for 2 minutes
+      - Rest for 10 minutes

@@ -1,0 +1,247 @@
+reference:
+  stage10_config: configs/stage10_thermal_truth.yaml
+  stage7_config: configs/stage7_soc_estimator.yaml
+
+input:
+  thermal_lpv_model_dir: models/thermal_lpv_output_blending
+
+output:
+  data_dir: data/stage18_mainline_capability_validation
+  report_dir: reports/stage18_mainline_capability_validation
+  figure_dir: figures/stage18_mainline_capability_validation
+
+method: thermal_voltage_observer
+method_display_name: "三维热LPV电压模型 + 电压残差校正"
+
+truth:
+  fresh_type: chen2020_lumped_thermal_dfn
+  aging_type: synthetic_thermal_lpv_capacity_inventory_resistance_mismatch
+  noise_seed: 120260
+  cache_truth: true
+  cache_sources:
+    - name: stage12c_full
+      data_dir: data/stage12c_wide_soc_benchmark/full/truth_cache
+      report_dir: reports/stage12c_wide_soc_benchmark/full/truth_cache
+    - name: stage12c_pilot
+      data_dir: data/stage12c_wide_soc_benchmark/pilot/truth_cache
+      report_dir: reports/stage12c_wide_soc_benchmark/pilot/truth_cache
+    - name: stage10_thermal_truth
+      data_dir: data/stage10_thermal_truth
+      report_dir: reports/stage10_thermal_truth
+
+sampling:
+  dt_s: 1.0
+  rest_c_rate_threshold: 1.0e-9
+
+validation:
+  voltage_rmse_warn_v: 0.03
+  max_abs_voltage_residual_warn_v: 0.10
+  soc_rmse_warn: 0.05
+  fresh_soc_rmse_gate: 0.02
+  fresh_voltage_rmse_gate_v: 0.020
+
+thermal_online:
+  temperature_filter_tau_s: 30.0
+
+profiles:
+  hppc_validation:
+    description: "HPPC-style validation pulses with discharge, charge, and recovery."
+    initial_soc: 0.60
+    segments:
+      - {duration_s: 30.0, c_rate: 0.0}
+      - {duration_s: 20.0, c_rate: 1.0}
+      - {duration_s: 100.0, c_rate: 0.0}
+      - {duration_s: 20.0, c_rate: -0.5}
+      - {duration_s: 100.0, c_rate: 0.0}
+      - {duration_s: 16.0, c_rate: 1.5}
+      - {duration_s: 120.0, c_rate: 0.0}
+
+  dst_like_dynamic:
+    description: "DST-like stepped dynamic load with charge and discharge segments."
+    initial_soc: 0.70
+    segments:
+      - {duration_s: 30.0, c_rate: 0.0}
+      - {duration_s: 20.0, c_rate: 0.8}
+      - {duration_s: 20.0, c_rate: 0.2}
+      - {duration_s: 20.0, c_rate: 1.5}
+      - {duration_s: 20.0, c_rate: 0.0}
+      - {duration_s: 20.0, c_rate: -0.5}
+      - {duration_s: 20.0, c_rate: 1.0}
+      - {duration_s: 20.0, c_rate: -0.2}
+      - {duration_s: 20.0, c_rate: 0.4}
+      - {duration_s: 40.0, c_rate: 0.0}
+
+  fuds_like_dynamic:
+    description: "FUDS-like frequent load variation with regenerative segments."
+    initial_soc: 0.65
+    segments:
+      - {duration_s: 20.0, c_rate: 0.0}
+      - {duration_s: 12.0, c_rate: -0.4}
+      - {duration_s: 12.0, c_rate: 0.2}
+      - {duration_s: 12.0, c_rate: 0.8}
+      - {duration_s: 12.0, c_rate: 0.1}
+      - {duration_s: 12.0, c_rate: 1.2}
+      - {duration_s: 12.0, c_rate: -0.2}
+      - {duration_s: 12.0, c_rate: 0.6}
+      - {duration_s: 12.0, c_rate: 0.0}
+      - {duration_s: 12.0, c_rate: 1.5}
+      - {duration_s: 12.0, c_rate: 0.3}
+      - {duration_s: 12.0, c_rate: -0.5}
+      - {duration_s: 12.0, c_rate: 0.9}
+      - {duration_s: 40.0, c_rate: 0.0}
+
+  udds_like_mild:
+    description: "UDDS-like mild dynamic profile with frequent small current changes."
+    initial_soc: 0.60
+    segments:
+      - {duration_s: 30.0, c_rate: 0.0}
+      - {duration_s: 15.0, c_rate: 0.3}
+      - {duration_s: 15.0, c_rate: 0.6}
+      - {duration_s: 15.0, c_rate: 0.2}
+      - {duration_s: 15.0, c_rate: -0.2}
+      - {duration_s: 15.0, c_rate: 0.4}
+      - {duration_s: 15.0, c_rate: 0.0}
+      - {duration_s: 15.0, c_rate: 0.8}
+      - {duration_s: 15.0, c_rate: 0.1}
+      - {duration_s: 15.0, c_rate: -0.1}
+      - {duration_s: 15.0, c_rate: 0.5}
+      - {duration_s: 45.0, c_rate: 0.0}
+
+  constant_1c_discharge:
+    description: "Long 1C discharge to expose cumulative SOC drift."
+    initial_soc: 0.85
+    segments:
+      - {duration_s: 30.0, c_rate: 0.0}
+      - {duration_s: 480.0, c_rate: 1.0}
+      - {duration_s: 120.0, c_rate: 0.0}
+
+  mixed_charge_discharge:
+    description: "Alternating charge and discharge blocks around mid SOC."
+    initial_soc: 0.55
+    segments:
+      - {duration_s: 40.0, c_rate: 0.0}
+      - {duration_s: 90.0, c_rate: 1.0}
+      - {duration_s: 60.0, c_rate: -0.8}
+      - {duration_s: 90.0, c_rate: 1.2}
+      - {duration_s: 60.0, c_rate: -0.6}
+      - {duration_s: 80.0, c_rate: 0.4}
+      - {duration_s: 80.0, c_rate: 0.0}
+
+  low_soc_high_current:
+    description: "Low-SOC high-current discharge stress without intentionally hitting cutoff."
+    initial_soc: 0.35
+    segments:
+      - {duration_s: 30.0, c_rate: 0.0}
+      - {duration_s: 60.0, c_rate: 2.0}
+      - {duration_s: 60.0, c_rate: 0.0}
+      - {duration_s: 60.0, c_rate: 1.5}
+      - {duration_s: 90.0, c_rate: 0.0}
+
+  high_soc_charge:
+    description: "High-SOC charge stress below the upper cutoff."
+    initial_soc: 0.72
+    segments:
+      - {duration_s: 30.0, c_rate: 0.0}
+      - {duration_s: 180.0, c_rate: -1.0}
+      - {duration_s: 60.0, c_rate: 0.0}
+      - {duration_s: 120.0, c_rate: -0.5}
+      - {duration_s: 90.0, c_rate: 0.0}
+
+  mid_soc_pulse:
+    description: "Off-grid mid-SOC pulse with mild discharge and charge."
+    initial_soc: 0.55
+    segments:
+      - {duration_s: 60.0, c_rate: 0.0}
+      - {duration_s: 60.0, c_rate: 0.5}
+      - {duration_s: 60.0, c_rate: 0.0}
+      - {duration_s: 60.0, c_rate: -0.5}
+      - {duration_s: 60.0, c_rate: 0.0}
+
+  offgrid_dynamic:
+    description: "Off-grid current sequence spanning charge and discharge scheduling cells."
+    initial_soc: 0.65
+    segments:
+      - {duration_s: 40.0, c_rate: -0.75}
+      - {duration_s: 40.0, c_rate: 0.25}
+      - {duration_s: 40.0, c_rate: 1.25}
+      - {duration_s: 40.0, c_rate: 0.75}
+      - {duration_s: 40.0, c_rate: 0.0}
+
+  low_soc_discharge:
+    description: "Low-SOC off-grid discharge pulse near the lower SOC side."
+    initial_soc: 0.25
+    segments:
+      - {duration_s: 30.0, c_rate: 0.0}
+      - {duration_s: 90.0, c_rate: 1.5}
+      - {duration_s: 60.0, c_rate: 0.0}
+
+  high_soc_mild_charge:
+    description: "High-SOC mild charge pulse intended to avoid the upper cutoff."
+    initial_soc: 0.75
+    segments:
+      - {duration_s: 30.0, c_rate: 0.0}
+      - {duration_s: 90.0, c_rate: -0.5}
+      - {duration_s: 60.0, c_rate: 0.0}
+
+benchmark:
+  pilot:
+    fidelity: smoke
+    solver: casadi
+    suites: [operating_map]
+    operating_map:
+      profiles: [hppc_validation, dst_like_dynamic, low_soc_high_current, high_soc_charge]
+      temperature_c: [25.0, 45.0]
+      initial_soc_errors: [-0.05, 0.0, 0.05]
+
+  full:
+    fidelity: medium_high
+    solver: casadi
+    suites:
+      - operating_map
+      - initial_error_convergence
+      - sensor_bias
+      - temperature_bias
+      - aging_stress
+    operating_map:
+      profiles:
+        - hppc_validation
+        - dst_like_dynamic
+        - fuds_like_dynamic
+        - udds_like_mild
+        - constant_1c_discharge
+        - mixed_charge_discharge
+        - low_soc_high_current
+        - high_soc_charge
+        - mid_soc_pulse
+        - offgrid_dynamic
+        - low_soc_discharge
+        - high_soc_mild_charge
+      temperature_c: [15.0, 25.0, 35.0, 45.0]
+      initial_soc_errors: [-0.05, 0.0, 0.05]
+    initial_error_convergence:
+      profiles: [hppc_validation, fuds_like_dynamic, low_soc_high_current, high_soc_charge]
+      temperature_c: [15.0, 45.0]
+      initial_soc_errors: [-0.10, 0.10]
+    sensor_bias:
+      profiles: [hppc_validation, fuds_like_dynamic, dst_like_dynamic, low_soc_high_current]
+      temperature_c: [25.0, 45.0]
+      initial_soc_errors: [0.05]
+      voltage_noise_std_v: [0.005, 0.010]
+      current_bias_c_rate: [-0.02, 0.02]
+    temperature_bias:
+      profiles: [hppc_validation, dst_like_dynamic, low_soc_high_current, high_soc_charge]
+      temperature_c: [15.0, 45.0]
+      initial_soc_errors: [0.05]
+      observer_temperature_bias_k: [-3.0, 3.0]
+    aging_stress:
+      profiles: [hppc_validation, dst_like_dynamic, constant_1c_discharge, mixed_charge_discharge]
+      temperature_c: [25.0, 45.0]
+      initial_soc_errors: [0.0]
+      capacity_scale: [0.90, 0.95, 1.00]
+      lli_initial_soc_offset: [-0.03, 0.0, 0.03]
+      resistance_scale: [1.00, 1.20]
+
+figures:
+  pilot_trace_figure_limit: 6
+  full_trace_figure_limit: 12
+  dpi: 180

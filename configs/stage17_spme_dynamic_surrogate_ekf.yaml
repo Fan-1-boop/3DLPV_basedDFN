@@ -1,0 +1,98 @@
+reference:
+  stage10_config: configs/stage10_thermal_truth.yaml
+  stage12c_config: configs/stage12c_wide_soc_benchmark.yaml
+  stage7_config: configs/stage7_soc_estimator.yaml
+
+input:
+  stage12c_trace_dir: data/stage12c_wide_soc_benchmark
+
+output:
+  data_dir: data/stage17_spme_dynamic_surrogate_ekf
+  model_dir: models/stage17_spme_dynamic_surrogate_ekf
+  report_dir: reports/stage17_spme_dynamic_surrogate_ekf
+  figure_dir: figures/stage17_spme_dynamic_surrogate_ekf
+
+methods:
+  - coulomb_integral_baseline
+  - isothermal_voltage_observer
+  - spme_dynamic_surrogate_ekf
+  - thermal_voltage_observer
+
+spme:
+  parameter_set: Chen2020
+  model_options:
+    thermal: lumped
+  solver:
+    name: casadi
+    mode: safe
+    rtol: 1.0e-6
+    atol: 1.0e-8
+  var_pts:
+    x_n: 8
+    x_s: 8
+    x_p: 8
+    r_n: 12
+    r_p: 12
+
+surrogate:
+  order: 3
+  tau_s: [4.0, 60.0, 300.0]
+  current_bias_filter_tau_s: 10.0
+  ridge_lambda: 1.0e-4
+  rest_c_rate_threshold: 0.02
+  temperature_center_k: 298.15
+  temperature_scale_k: 25.0
+
+ekf:
+  initial_soc_std: 0.03
+  initial_dynamic_state_std_v: 0.01
+  initial_voltage_bias_std_v: 0.005
+  process_soc_std_per_sqrt_s: 3.0e-5
+  process_dynamic_state_std_v_per_sqrt_s: 2.0e-4
+  process_voltage_bias_std_v_per_sqrt_s: 5.0e-5
+  measurement_voltage_std_v: 0.012
+  innovation_clip_v: 0.08
+  max_abs_voltage_bias_v: 0.08
+  max_abs_soc_correction_per_step: 0.005
+  slope_step_soc: 0.005
+  min_abs_dv_dsoc_v: 0.02
+  covariance_floor: 1.0e-12
+
+validation:
+  voltage_rmse_warn_v: 0.03
+  max_abs_voltage_residual_warn_v: 0.10
+  soc_rmse_warn: 0.05
+  ekf_max_cov_trace_warn: 1.0
+  ekf_fallback_count_warn: 0
+
+training:
+  smoke:
+    profiles: [hppc_validation, dst_like_dynamic]
+    temperature_c: [25.0, 45.0]
+    initial_soc: [0.40, 0.70]
+    dt_s: 1.0
+  full:
+    profiles:
+      - hppc_validation
+      - dst_like_dynamic
+      - fuds_like_dynamic
+      - udds_like_mild
+      - constant_1c_discharge
+      - mixed_charge_discharge
+      - low_soc_high_current
+      - high_soc_charge
+    temperature_c: [15.0, 25.0, 35.0, 45.0, 50.0]
+    initial_soc: [0.20, 0.40, 0.60, 0.80]
+    dt_s: 1.0
+
+benchmark:
+  smoke:
+    source_run_set: pilot
+    max_cases: 8
+  full:
+    source_run_set: full
+    max_cases: null
+
+figures:
+  dpi: 180
+  trace_limit: 4

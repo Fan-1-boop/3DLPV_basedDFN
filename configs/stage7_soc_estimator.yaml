@@ -1,0 +1,28 @@
+reference:
+  stage6_config: configs/stage6_time_domain_validation.yaml
+
+input:
+  lpv_model_dir: models/lpv_output_blending
+
+online:
+  current_bias_filter_tau_s: 10.0
+
+output:
+  data_dir: data/stage7_soc_estimator_validation
+  report_dir: reports/stage7_soc_estimator
+
+observer:
+  gain: 0.075
+  residual_filter_tau_s: 2.0
+  slope_step_soc: 0.005
+  min_abs_slope_v_per_soc: 0.2
+  max_abs_soc_correction_per_step: 5.0e-3
+  soc_bounds: [0.0, 1.0]
+  default_dt_s: 1.0
+
+validation:
+  initial_soc_errors: [-0.05, 0.05]
+  improvement_required_cases: 6
+  median_reduction_fraction_min: 0.50
+  voltage_rmse_warn_v: 0.03
+  max_abs_voltage_residual_warn_v: 0.10

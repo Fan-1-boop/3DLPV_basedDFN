@@ -1,0 +1,45 @@
+parameter_set: Chen2020
+
+reference:
+  stage6_config: configs/stage6_time_domain_validation.yaml
+
+model_options:
+  thermal: lumped
+
+temperatures_c: [15.0, 25.0, 35.0, 45.0]
+
+fidelities:
+  smoke:
+    var_pts:
+      x_n: 6
+      x_s: 4
+      x_p: 6
+      r_n: 6
+      r_p: 6
+  medium_high:
+    var_pts:
+      x_n: 40
+      x_s: 20
+      x_p: 40
+      r_n: 40
+      r_p: 40
+
+solver:
+  default: casadi
+  casadi:
+    mode: safe
+    rtol: 1.0e-8
+    atol: 1.0e-10
+  idaklu:
+    rtol: 1.0e-8
+    atol: 1.0e-10
+
+sampling:
+  dt_s: 1.0
+
+metrics:
+  rest_c_rate_threshold: 1.0e-9
+
+output:
+  data_dir: data/stage10_thermal_truth
+  report_dir: reports/stage10_thermal_truth

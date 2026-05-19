@@ -1,0 +1,10 @@
+base_stage4_config: configs/stage4_loewner.yaml
+
+temperatures_c: [15.0, 25.0, 35.0, 45.0, 50.0]
+
+input:
+  frequency_response_root_dir: models/thermal_frequency_response_grid
+
+output:
+  rom_root_dir: models/thermal_loewner_rom_grid
+  report_root_dir: reports/stage11_thermal_loewner

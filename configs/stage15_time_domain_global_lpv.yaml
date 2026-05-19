@@ -1,0 +1,153 @@
+reference:
+  stage10_config: configs/stage10_thermal_truth.yaml
+  stage7_config: configs/stage7_soc_estimator.yaml
+
+output:
+  data_dir: data/stage15_time_domain_global_lpv
+  model_dir: models/global_time_domain_lpv_stage15
+  report_dir: reports/stage15_time_domain_global_lpv
+
+sampling:
+  rest_c_rate_threshold: 1.0e-9
+
+doe:
+  smoke:
+    fidelity: smoke
+    solver: casadi
+    dt_s: 1.0
+    cache_truth: true
+    profiles:
+      - td_static_low_soc
+      - td_mixed_mid_soc
+      - td_static_high_soc
+    temperature_c: [25.0, 45.0]
+  full:
+    fidelity: smoke
+    solver: casadi
+    dt_s: 1.0
+    cache_truth: true
+    profiles:
+      - td_static_low_soc
+      - td_static_mid_soc
+      - td_static_high_soc
+      - td_mixed_mid_soc
+      - td_prbs_mid_soc
+      - td_low_soc_high_current
+      - td_high_soc_charge
+    temperature_c: [15.0, 25.0, 35.0, 45.0]
+
+profiles:
+  td_static_low_soc:
+    description: "Low-SOC quasi-static rest and mild pulse profile for Stage 15."
+    initial_soc: 0.32
+    segments:
+      - {duration_s: 40.0, c_rate: 0.0}
+      - {duration_s: 45.0, c_rate: 0.35}
+      - {duration_s: 60.0, c_rate: 0.0}
+      - {duration_s: 35.0, c_rate: -0.25}
+      - {duration_s: 60.0, c_rate: 0.0}
+
+  td_static_mid_soc:
+    description: "Mid-SOC quasi-static rest and mild pulse profile for Stage 15."
+    initial_soc: 0.55
+    segments:
+      - {duration_s: 50.0, c_rate: 0.0}
+      - {duration_s: 50.0, c_rate: 0.4}
+      - {duration_s: 70.0, c_rate: 0.0}
+      - {duration_s: 45.0, c_rate: -0.3}
+      - {duration_s: 70.0, c_rate: 0.0}
+
+  td_static_high_soc:
+    description: "High-SOC quasi-static rest and mild charge/discharge profile for Stage 15."
+    initial_soc: 0.76
+    segments:
+      - {duration_s: 50.0, c_rate: 0.0}
+      - {duration_s: 45.0, c_rate: -0.35}
+      - {duration_s: 70.0, c_rate: 0.0}
+      - {duration_s: 45.0, c_rate: 0.45}
+      - {duration_s: 70.0, c_rate: 0.0}
+
+  td_mixed_mid_soc:
+    description: "Mixed pulse duty-cycle profile with changing SOC and SOC-rate."
+    initial_soc: 0.60
+    segments:
+      - {duration_s: 30.0, c_rate: 0.0}
+      - {duration_s: 20.0, c_rate: 0.8}
+      - {duration_s: 25.0, c_rate: 0.0}
+      - {duration_s: 18.0, c_rate: -0.5}
+      - {duration_s: 25.0, c_rate: 0.0}
+      - {duration_s: 18.0, c_rate: 1.3}
+      - {duration_s: 35.0, c_rate: 0.0}
+      - {duration_s: 22.0, c_rate: -0.7}
+      - {duration_s: 45.0, c_rate: 0.0}
+
+  td_prbs_mid_soc:
+    description: "Deterministic PRBS-like current profile for persistent excitation."
+    initial_soc: 0.58
+    segments:
+      - {duration_s: 20.0, c_rate: 0.0}
+      - {duration_s: 12.0, c_rate: 0.7}
+      - {duration_s: 12.0, c_rate: -0.3}
+      - {duration_s: 12.0, c_rate: 1.1}
+      - {duration_s: 12.0, c_rate: 0.2}
+      - {duration_s: 12.0, c_rate: -0.6}
+      - {duration_s: 12.0, c_rate: 1.4}
+      - {duration_s: 12.0, c_rate: -0.2}
+      - {duration_s: 12.0, c_rate: 0.9}
+      - {duration_s: 40.0, c_rate: 0.0}
+
+  td_low_soc_high_current:
+    description: "Low-SOC high-current stress profile."
+    initial_soc: 0.34
+    segments:
+      - {duration_s: 30.0, c_rate: 0.0}
+      - {duration_s: 40.0, c_rate: 1.8}
+      - {duration_s: 45.0, c_rate: 0.0}
+      - {duration_s: 35.0, c_rate: 1.4}
+      - {duration_s: 70.0, c_rate: 0.0}
+
+  td_high_soc_charge:
+    description: "High-SOC charge stress profile below upper cutoff."
+    initial_soc: 0.72
+    segments:
+      - {duration_s: 35.0, c_rate: 0.0}
+      - {duration_s: 60.0, c_rate: -0.9}
+      - {duration_s: 50.0, c_rate: 0.0}
+      - {duration_s: 50.0, c_rate: -0.45}
+      - {duration_s: 65.0, c_rate: 0.0}
+
+split:
+  validation_fraction: 0.33
+  seed: stage15_time_domain_global_lpv_v1
+
+model:
+  type: global_time_domain_lpv_voltage
+  current_bias_filter_tau_s: 10.0
+  static_surface:
+    ridge_lambda: 1.0e-4
+    max_abs_c_rate: 0.05
+    rest_weight: 5.0
+    dynamic_weight: 0.25
+  dynamic_lpv_arx:
+    residual_lag_order: 2
+    input_lag_order: 3
+    ridge_lambda: 1.0e-4
+    residual_clip_abs_v: 0.30
+
+validation:
+  voltage_rmse_warn_v: 0.03
+  soc_rmse_warn: 0.05
+
+thermal_online:
+  temperature_filter_tau_s: 30.0
+
+benchmark:
+  methods:
+    - thermal_voltage_observer
+    - global_lpv_residual_observer
+    - global_lpv_sid_residual_observer
+    - global_time_domain_static_voltage_observer
+    - global_time_domain_lpv_voltage_observer
+  thermal_lpv_model_dir: models/thermal_lpv_output_blending
+  global_lpv_residual_model_dir: models/global_lpv_residual_stage14a
+  global_lpv_sid_residual_model_dir: models/global_lpv_sid_residual_stage14b

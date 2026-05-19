@@ -1,0 +1,56 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="2550" viewBox="0 0 1600 2550">
+<rect width="100%" height="100%" fill="white"/>
+<style>text{font-family:"Microsoft YaHei","SimSun",sans-serif;fill:#000;} .main{font-size:34px;} .label{font-size:30px;}</style>
+<rect x="70" y="60" width="1320" height="270" fill="white" stroke="black" stroke-width="3"/>
+<text class="main" x="730.0" y="157.0" text-anchor="middle">获取高保真电化学模型；以材料参数、几何结构参数和工况参数为输入，在不同</text>
+<text class="main" x="730.0" y="205.0" text-anchor="middle">SOC和C-rate工况下仿真，得到端电压、负极平均固相锂浓度、SOC变化及动态</text>
+<text class="main" x="730.0" y="253.0" text-anchor="middle">极化特性。</text>
+<rect x="1425" y="166.0" width="72" height="58" fill="white" stroke="black" stroke-width="2"/>
+<line x1="1390" y1="195.0" x2="1425" y2="195.0" stroke="black" stroke-width="2"/>
+<text class="label" x="1461.0" y="205.0" text-anchor="middle">A1</text>
+<line x1="730.0" y1="330" x2="730.0" y2="405" stroke="black" stroke-width="3"/>
+<polygon points="730.0,423 718.0,405 742.0,405" fill="black"/>
+<rect x="70" y="460" width="1320" height="270" fill="white" stroke="black" stroke-width="3"/>
+<text class="main" x="730.0" y="557.0" text-anchor="middle">在SOC与C-rate构成的二维工作点网格上执行频域辨识；经直流预偏置建立准稳</text>
+<text class="main" x="730.0" y="605.0" text-anchor="middle">态极化后，分别运行纯直流基线仿真和直流叠加交流扰动仿真，基于两条轨迹的</text>
+<text class="main" x="730.0" y="653.0" text-anchor="middle">逐点差值提取频域响应。</text>
+<rect x="1425" y="566.0" width="72" height="58" fill="white" stroke="black" stroke-width="2"/>
+<line x1="1390" y1="595.0" x2="1425" y2="595.0" stroke="black" stroke-width="2"/>
+<text class="label" x="1461.0" y="605.0" text-anchor="middle">A2</text>
+<line x1="730.0" y1="730" x2="730.0" y2="805" stroke="black" stroke-width="3"/>
+<polygon points="730.0,823 718.0,805 742.0,805" fill="black"/>
+<rect x="70" y="860" width="1320" height="270" fill="white" stroke="black" stroke-width="3"/>
+<text class="main" x="730.0" y="957.0" text-anchor="middle">由负极平均固相锂浓度频响构造SOC频响，扣除SOC库存积分响应得到SOC残差</text>
+<text class="main" x="730.0" y="1005.0" text-anchor="middle">频响；采用Loewner方法分别对端电压频响和SOC残差频响降阶，并进行稳定性</text>
+<text class="main" x="730.0" y="1053.0" text-anchor="middle">处理，得到局部保稳降阶模型。</text>
+<rect x="1425" y="966.0" width="72" height="58" fill="white" stroke="black" stroke-width="2"/>
+<line x1="1390" y1="995.0" x2="1425" y2="995.0" stroke="black" stroke-width="2"/>
+<text class="label" x="1461.0" y="1005.0" text-anchor="middle">A3</text>
+<line x1="730.0" y1="1130" x2="730.0" y2="1205" stroke="black" stroke-width="3"/>
+<polygon points="730.0,1223 718.0,1205 742.0,1205" fill="black"/>
+<rect x="70" y="1260" width="1320" height="270" fill="white" stroke="black" stroke-width="3"/>
+<text class="main" x="730.0" y="1357.0" text-anchor="middle">基于局部保稳降阶模型构建LPV输出融合模型；保留各局部降阶模型的独立状态</text>
+<text class="main" x="730.0" y="1405.0" text-anchor="middle">并按照当前SOC和慢偏置电流对应的调度C-rate确定输出融合权重，输出端电压</text>
+<text class="main" x="730.0" y="1453.0" text-anchor="middle">动态补偿量和SOC残差动态补偿量。</text>
+<rect x="1425" y="1366.0" width="72" height="58" fill="white" stroke="black" stroke-width="2"/>
+<line x1="1390" y1="1395.0" x2="1425" y2="1395.0" stroke="black" stroke-width="2"/>
+<text class="label" x="1461.0" y="1405.0" text-anchor="middle">A4</text>
+<line x1="730.0" y1="1530" x2="730.0" y2="1605" stroke="black" stroke-width="3"/>
+<polygon points="730.0,1623 718.0,1605 742.0,1605" fill="black"/>
+<rect x="70" y="1660" width="1320" height="270" fill="white" stroke="black" stroke-width="3"/>
+<text class="main" x="730.0" y="1757.0" text-anchor="middle">构建SOC主状态更新与端电压残差校正模型；由SOC库存积分主趋势叠加SOC残</text>
+<text class="main" x="730.0" y="1805.0" text-anchor="middle">差动态补偿得到预测SOC，结合二维基线端电压表和端电压动态补偿计算预测端</text>
+<text class="main" x="730.0" y="1853.0" text-anchor="middle">电压，并根据实测端电压残差生成限幅SOC校正量。</text>
+<rect x="1425" y="1766.0" width="72" height="58" fill="white" stroke="black" stroke-width="2"/>
+<line x1="1390" y1="1795.0" x2="1425" y2="1795.0" stroke="black" stroke-width="2"/>
+<text class="label" x="1461.0" y="1805.0" text-anchor="middle">A5</text>
+<line x1="730.0" y1="1930" x2="730.0" y2="2005" stroke="black" stroke-width="3"/>
+<polygon points="730.0,2023 718.0,2005 742.0,2005" fill="black"/>
+<rect x="70" y="2060" width="1320" height="270" fill="white" stroke="black" stroke-width="3"/>
+<text class="main" x="730.0" y="2157.0" text-anchor="middle">将SOC主状态更新模型、LPV输出融合模型和端电压残差校正模型导出为C语言友</text>
+<text class="main" x="730.0" y="2205.0" text-anchor="middle">好的参数包和参考实现，并部署于板端或嵌入式控制器，基于实时采集的电流和</text>
+<text class="main" x="730.0" y="2253.0" text-anchor="middle">端电压信号进行SOC在线估计。</text>
+<rect x="1425" y="2166.0" width="72" height="58" fill="white" stroke="black" stroke-width="2"/>
+<line x1="1390" y1="2195.0" x2="1425" y2="2195.0" stroke="black" stroke-width="2"/>
+<text class="label" x="1461.0" y="2205.0" text-anchor="middle">A6</text>
+</svg>
