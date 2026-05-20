@@ -19,12 +19,14 @@ output:
 methods:
   stage12c:
     - coulomb_integral_baseline
-    - ecm_2rc_ekf
     - thermal_voltage_observer
     - thermal_voltage_ekf_observer
-    - global_lpv_residual_observer
-    - global_lpv_sid_residual_observer
-    - global_lpv_sid_strict_residual_observer
+    - thermal_voltage_ekf_capacity_observer
+    - thermal_voltage_ekf_temperature_observer
+    - thermal_voltage_ekf_dynamic_observer
+    - thermal_voltage_ekf_dynamic_guarded_observer
+    - thermal_voltage_ekf_dynamic_conservative_observer
+    - thermal_voltage_ekf_dynamic_wide_observer
   stage13:
     - coulomb_integral_baseline
     - isothermal_voltage_observer
@@ -45,8 +47,55 @@ thermal_lpv_ekf:
   max_abs_soc_correction_per_step: 0.005
   innovation_clip_v: 0.08
 
+thermal_lpv_ekf_variants:
+  thermal_voltage_ekf_observer:
+    adaptive_state: none
+  thermal_voltage_ekf_capacity_observer:
+    adaptive_state: capacity_scale
+    initial_capacity_scale: 1.0
+    initial_capacity_scale_std: 0.02
+    process_capacity_scale_std_per_sqrt_s: 0.000001
+    capacity_scale_bounds: [0.85, 1.05]
+  thermal_voltage_ekf_temperature_observer:
+    adaptive_state: temperature_bias
+    initial_temperature_bias_k: 0.0
+    initial_temperature_bias_std_k: 1.0
+    process_temperature_bias_std_k_per_sqrt_s: 0.001
+    max_abs_temperature_bias_k: 5.0
+    temperature_slope_step_k: 0.25
+  thermal_voltage_ekf_dynamic_observer:
+    adaptive_state: dynamic_gain
+    initial_dynamic_gain: 1.0
+    initial_dynamic_gain_std: 0.05
+    process_dynamic_gain_std_per_sqrt_s: 0.0001
+    dynamic_gain_bounds: [0.7, 1.5]
+  thermal_voltage_ekf_dynamic_guarded_observer:
+    adaptive_state: dynamic_gain
+    initial_dynamic_gain: 1.0
+    initial_dynamic_gain_std: 0.05
+    process_dynamic_gain_std_per_sqrt_s: 0.0001
+    dynamic_gain_bounds: [0.7, 1.5]
+    dynamic_gain_update_min_abs_current_step_a: 0.05
+  thermal_voltage_ekf_dynamic_conservative_observer:
+    adaptive_state: dynamic_gain
+    initial_dynamic_gain: 1.0
+    initial_dynamic_gain_std: 0.05
+    process_dynamic_gain_std_per_sqrt_s: 0.00003
+    dynamic_gain_bounds: [0.8, 1.3]
+  thermal_voltage_ekf_dynamic_wide_observer:
+    adaptive_state: dynamic_gain
+    initial_dynamic_gain: 1.0
+    initial_dynamic_gain_std: 0.05
+    process_dynamic_gain_std_per_sqrt_s: 0.0001
+    dynamic_gain_bounds: [0.5, 1.5]
+
+dynamic_gain_diagnostics:
+  reference_lower_bound: 0.7
+  lower_bound_tolerance: 1.0e-9
+  min_abs_delta_current_a: 0.05
+
 validation:
-  ekf_max_cov_trace_warn: 1.0
+  ekf_max_cov_trace_warn: 2.0
   ekf_fallback_count_warn: 0
 
 stage13_smoke:
@@ -64,33 +113,33 @@ tuning:
   temperature_c: all
   methods:
     - thermal_voltage_observer
-    - thermal_voltage_ekf_observer
+    - thermal_voltage_ekf_dynamic_observer
+    - thermal_voltage_ekf_dynamic_guarded_observer
+    - thermal_voltage_ekf_dynamic_conservative_observer
+    - thermal_voltage_ekf_dynamic_wide_observer
   score:
     voltage_ratio_weight: 0.35
     warning_excess_weight: 0.15
     fallback_weight: 0.50
   candidate_sets:
-    - name: conservative_v1
-      initial_voltage_bias_std_v: 0.002
-      process_voltage_bias_std_v_per_sqrt_s: 0.00001
-      measurement_voltage_std_v: 0.015
-    - name: tuned_pilot_soc_v1
-      initial_voltage_bias_std_v: 0.002
-      process_voltage_bias_std_v_per_sqrt_s: 0.00005
+    - name: dynamic_gain_current_v1
+      method: thermal_voltage_ekf_dynamic_observer
+      process_dynamic_gain_std_per_sqrt_s: 0.0001
+      initial_dynamic_gain_std: 0.05
       measurement_voltage_std_v: 0.010
-    - name: tuned_pilot_balanced_v1
-      initial_voltage_bias_std_v: 0.002
-      process_voltage_bias_std_v_per_sqrt_s: 0.00005
-      measurement_voltage_std_v: 0.012
-    - name: moderate_bias_v1
-      initial_voltage_bias_std_v: 0.003
-      process_voltage_bias_std_v_per_sqrt_s: 0.00005
-      measurement_voltage_std_v: 0.015
-    - name: loose_bias_v1
-      initial_voltage_bias_std_v: 0.005
-      process_voltage_bias_std_v_per_sqrt_s: 0.00005
-      measurement_voltage_std_v: 0.012
-    - name: high_bias_guard_v1
-      initial_voltage_bias_std_v: 0.010
-      process_voltage_bias_std_v_per_sqrt_s: 0.00010
+    - name: dynamic_gain_guarded_current_step_v1
+      method: thermal_voltage_ekf_dynamic_guarded_observer
+      process_dynamic_gain_std_per_sqrt_s: 0.0001
+      initial_dynamic_gain_std: 0.05
+      measurement_voltage_std_v: 0.010
+      dynamic_gain_update_min_abs_current_step_a: 0.05
+    - name: dynamic_gain_conservative_bounds_v1
+      method: thermal_voltage_ekf_dynamic_conservative_observer
+      process_dynamic_gain_std_per_sqrt_s: 0.00003
+      initial_dynamic_gain_std: 0.05
+      measurement_voltage_std_v: 0.010
+    - name: dynamic_gain_wide_diagnostic_v1
+      method: thermal_voltage_ekf_dynamic_wide_observer
+      process_dynamic_gain_std_per_sqrt_s: 0.0001
+      initial_dynamic_gain_std: 0.05
       measurement_voltage_std_v: 0.010

@@ -12,6 +12,9 @@ tmp/
 *.tmp
 *.log
 
+# Generated local project graph.
+project_knowledge_graph.html
+
 # Generated experiment assets are kept locally for reproducibility.
 # The retained mainline datasets/models are listed in README.md.
 data/*

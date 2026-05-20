@@ -85,6 +85,9 @@ def build_stage12c_config(stage16_config: dict[str, Any]) -> dict[str, Any]:
     }
     config["methods"] = list(stage16_config["methods"]["stage12c"])
     config["thermal_lpv_ekf"] = dict(stage16_config["thermal_lpv_ekf"])
+    config["thermal_lpv_ekf_variants"] = copy.deepcopy(
+        stage16_config.get("thermal_lpv_ekf_variants", {})
+    )
     config["validation"].update(stage16_config.get("validation", {}))
     return config
 
@@ -101,6 +104,9 @@ def build_stage13_config(stage16_config: dict[str, Any]) -> dict[str, Any]:
     }
     config["methods"] = list(stage16_config["methods"]["stage13"])
     config["thermal_lpv_ekf"] = dict(stage16_config["thermal_lpv_ekf"])
+    config["thermal_lpv_ekf_variants"] = copy.deepcopy(
+        stage16_config.get("thermal_lpv_ekf_variants", {})
+    )
     config["validation"].update(stage16_config.get("validation", {}))
     return config
 
@@ -267,10 +273,22 @@ def run_tuning(args: argparse.Namespace, stage16_config: dict[str, Any]) -> dict
     output_dir.mkdir(parents=True, exist_ok=True)
     for index, candidate in enumerate(tuning["candidate_sets"], start=1):
         name = str(candidate["name"])
+        method_name = str(candidate.get("method", "thermal_voltage_ekf_observer"))
         candidate_config = copy.deepcopy(base_config)
-        candidate_config["thermal_lpv_ekf"].update(
-            {key: value for key, value in candidate.items() if key != "name"}
-        )
+        candidate_config["methods"] = ["thermal_voltage_observer", method_name]
+        candidate_values = {
+            key: value
+            for key, value in candidate.items()
+            if key not in {"name", "method"}
+        }
+        if method_name == "thermal_voltage_ekf_observer":
+            candidate_config["thermal_lpv_ekf"].update(candidate_values)
+        else:
+            variants = copy.deepcopy(candidate_config.get("thermal_lpv_ekf_variants", {}))
+            variant_values = dict(variants.get(method_name, {}))
+            variant_values.update(candidate_values)
+            variants[method_name] = variant_values
+            candidate_config["thermal_lpv_ekf_variants"] = variants
         candidate_config["output"] = {
             "data_dir": f"data/stage16_thermal_lpv_ekf/tuning/{name}",
             "report_dir": f"reports/stage16_thermal_lpv_ekf/tuning/{name}",
@@ -296,7 +314,12 @@ def run_tuning(args: argparse.Namespace, stage16_config: dict[str, Any]) -> dict
         rows.append(
             score_tuning_candidate(
                 name=name,
+                method_name=method_name,
                 candidate=candidate_config["thermal_lpv_ekf"],
+                variant=candidate_config.get("thermal_lpv_ekf_variants", {}).get(
+                    method_name,
+                    {},
+                ),
                 frame=frame,
                 score_config=tuning.get("score", {}),
             )
@@ -310,15 +333,16 @@ def run_tuning(args: argparse.Namespace, stage16_config: dict[str, Any]) -> dict
         "best_candidate": summary.iloc[0].to_dict() if not summary.empty else {},
         "rows": summary.to_dict("records"),
     }
+    sanitized_payload = json_sanitize(payload)
     json_path.write_text(
-        json.dumps(json_sanitize(payload), indent=2, ensure_ascii=False),
+        json.dumps(sanitized_payload, indent=2, ensure_ascii=False),
         encoding="utf-8",
     )
     return {
         "summary_csv": str(csv_path.relative_to(REPO_ROOT)),
         "summary_json": str(json_path.relative_to(REPO_ROOT)),
         "candidate_count": int(len(summary)),
-        "best_candidate": payload["best_candidate"],
+        "best_candidate": sanitized_payload["best_candidate"],
         "failed_case_count": 0,
     }
 
@@ -326,14 +350,16 @@ def run_tuning(args: argparse.Namespace, stage16_config: dict[str, Any]) -> dict
 def score_tuning_candidate(
     *,
     name: str,
+    method_name: str,
     candidate: dict[str, Any],
+    variant: dict[str, Any],
     frame: pd.DataFrame,
     score_config: dict[str, Any],
 ) -> dict[str, Any]:
     thermal = frame[frame["method"] == "thermal_voltage_observer"]
-    ekf = frame[frame["method"] == "thermal_voltage_ekf_observer"]
+    ekf = frame[frame["method"] == method_name]
     if thermal.empty or ekf.empty:
-        raise ValueError("Tuning requires thermal and thermal EKF rows")
+        raise ValueError(f"Tuning requires thermal and {method_name} rows")
     thermal_soc = float(thermal["soc_rmse"].median())
     thermal_voltage = float(thermal["voltage_rmse_v"].median())
     thermal_warning = int(thermal["warning"].sum())
@@ -341,7 +367,11 @@ def score_tuning_candidate(
     ekf_voltage = float(ekf["voltage_rmse_v"].median())
     ekf_warning = int(ekf["warning"].sum())
     ekf_fallback = int(ekf["ekf_fallback_count"].max())
+    ekf_state_limit = int(ekf.get("ekf_state_limit_count", pd.Series([0])).max())
     ekf_bias = float(ekf["ekf_max_abs_voltage_bias_v"].max())
+    ekf_temp_bias = float(
+        ekf.get("ekf_max_abs_temperature_bias_k", pd.Series([float("nan")])).max()
+    )
     soc_ratio = ekf_soc / max(thermal_soc, 1.0e-12)
     voltage_ratio = ekf_voltage / max(thermal_voltage, 1.0e-12)
     score = (
@@ -354,6 +384,7 @@ def score_tuning_candidate(
     )
     return {
         "name": name,
+        "method": method_name,
         "score": float(score),
         "thermal_median_soc_rmse": thermal_soc,
         "ekf_median_soc_rmse": ekf_soc,
@@ -364,8 +395,11 @@ def score_tuning_candidate(
         "thermal_warning_count": thermal_warning,
         "ekf_warning_count": ekf_warning,
         "ekf_max_fallback_count": ekf_fallback,
+        "ekf_max_state_limit_count": ekf_state_limit,
         "ekf_max_abs_voltage_bias_v": ekf_bias,
+        "ekf_max_abs_temperature_bias_k": ekf_temp_bias,
         **candidate,
+        **{f"variant_{key}": value for key, value in variant.items()},
     }
 
 

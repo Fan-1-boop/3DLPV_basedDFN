@@ -1,16 +1,16 @@
-# P2D-SOC 后续实验 TODO：补齐 SOC 残差链路与闭环验证
+# P2D-SOC 后续实验 TODO：Stage 16/18 后续同步版
 
-更新时间：2026-05-11
+更新时间：2026-05-20
 
 ## 目标
 
-在已有端电压 LPV 与 SOC 估计器基础上，补齐“负极平均固相锂浓度 SOC 残差补偿”工程链路，使专利方案中的：
+在已有端电压 LPV 与 SOC 估计器基础上，维护当前三维 thermal LPV 主线、Stage 16 EKF 扩展候选、SPMe+EKF 对比基线和后续公开数据验证 / C replay 工作。早期“负极平均固相锂浓度 SOC 残差补偿”链路已完成消融，当前不进入主线。
 
 ```text
-SOC 库存积分主趋势 + SOC 残差动态补偿 + 端电压残差校正
+SOC 库仑积分预测 + 三维 thermal LPV 端电压预测 + 端电压残差校正
 ```
 
-不只停留在文字方案，而是具备可复现实验结果、模型产物和对比报告。
+当前文档的作用是记录后续实验优先级。旧的 SOC internal 任务保留为历史记录；当前最新结论以本文件顶部、`README.md` 和 Stage 12C/16/17/18/19 报告为准。
 
 旧的 `TODO.md` 保留为历史记录；本文件作为后续实验主 TODO。
 
@@ -18,36 +18,160 @@ SOC 库存积分主趋势 + SOC 残差动态补偿 + 端电压残差校正
 
 ### 已完成
 
-- 阶段 1：PyBaMM DFN/P2D 高保真基准模型已建立，使用 `Chen2020`、等温设置，已跑通 CC 与 Pulse 工况。
-- 阶段 3：端电压相关频响已生成 35 个 `SOC × C-rate` 工作点。
-- 阶段 4：端电压 `voltage_terminal` 的 35 个 Loewner ROM 已生成，默认 4 阶；报告中 34/35 通过默认误差阈值，`SOC=0.10, +2C` 为边界弱点。
-- 阶段 5：端电压 LPV Output Blending 模型已生成并通过自检，默认使用慢偏置 C-rate 调度。
-- 阶段 6：LPV 端电压模型已完成 4 个非网格工况的 DFN 时域对照验证。
-- 阶段 7：SOC 估计器已完成 clean 工况验证，8/8 个初始 SOC 偏差用例优于开环。
-- 阶段 8：推荐参数已完成 robustness 与 stress 组合扰动验证，结果通过。
-- 阶段 9：C 参数包和 C99 参考实现框架已生成。
+- 阶段 1-9：二维等温 LPV、SOC observer、鲁棒性验证和 C 参数导出框架已完成。
+- 阶段 10-11：no-warmup thermal LPV 主线已完成，`models/thermal_lpv_output_blending` 通过 Stage 11 validation，网格为 `5 × 7 × 5 = 175` 个 workpoints。
+- 阶段 12C：宽工况多方法 benchmark 已完成，`thermal_voltage_observer` 在 228 cases 上取得 median SOC RMSE `0.0143019`、median voltage RMSE `0.00888771 V`。
+- 阶段 13B：SOC residual/internal 消融已完成，`soc_residual_plus_thermal_voltage_observer` 相对主线 SOC RMSE 改善只有约 `1.98421e-05`，不进入当前主线。
+- 阶段 17：SPMe dynamic surrogate EKF 对比已完成。SPMe+EKF 的 median SOC RMSE `0.0133524`，3DLPV 的 median voltage RMSE `0.00888771 V` 更优。
+- 阶段 18：主线能力验证与多模型对比已完成。current dynamic EKF 是 SOC/电压精度最优；guarded dynamic EKF 保持接近精度且 max state clip 为 `0`，现作为后续推荐主线候选；原始 3DLPV 主线 runtime 最优，SPMe+EKF warning count 最低。
+- 阶段 16：thermal LPV EKF 扩展和 dynamic-gain clip 复查已完成。新 Stage16 基准不再包含 ECM；`thermal_voltage_ekf_dynamic_observer` 在 228 cases 上取得 median SOC RMSE `0.00818928`、median voltage RMSE `0.00699280 V`、warning count `19`、fallback count `0`，作为精度上界/消融对照；`thermal_voltage_ekf_dynamic_guarded_observer` 的 max state clip 为 `0`，是稳健主线候选。
+- 阶段 19：公开 drive-cycle 结构验证入口已实现，包含 TU Berlin 数据 loader、统一 trace schema、pilot/full 配置、五种方法 replay、summary/method summary/schema discovery/Markdown report 和代表性图生成。当前本机数据路径为 `data/public/Lithium-Ion Battery Drive Cycle Dataset/2_preprocessed`；pilot 已发现 `60` 个预处理 CSV 并完成 3 个 25C case 回放，full 已覆盖全部 `60` 个预处理 CSV。
+- 阶段 20：公开数据轻量标定-验证已完成。使用 25C `BCDC/LA92/HWFET` 标定 `capacity_scale_cal=1.0`、`voltage_bias_cal_v=-0.004 V`、`dynamic_gain_cal=1.19`，并在其余 `57` 条 CSV 上验证。scalar 标定小幅改善原始 thermal observer，但没有降低 guarded EKF 的 state clip。
 
 ### 部分完成
 
-- SOC internal 链路已有代码：
+- C replay：
+  - C 参数包和 C99 参考实现框架已生成。
+  - 本机 PATH 中仍未发现 `gcc`、`clang` 或 `cl`，因此桌面 C/Python 逐样本一致性还未完成。
+- SOC internal 链路已有代码和全网格/消融产物：
   - `src/p2d_soc/soc_internal.py`
   - `scripts/run_stage4_soc_internal.py`
   - `scripts/run_stage5_soc_internal_lpv.py`
   - `scripts/run_stage7_soc_method_comparison.py`
-- 当前 SOC internal 产物只有单点：
-  - `SOC=0.50, C-rate=+1C`
-  - `models/soc_internal_response_grid/soc_0p50/crate_p1p0/response.npz`
-  - `models/soc_internal_residual_rom_grid/soc_0p50/crate_p1p0/rom.npz`
-  - `models/lpv_soc_internal_smoke/`
-- 单点 smoke 已通过：
-  - SOC internal LPV smoke 通过；
-  - 单点方法对比显示新旧 SOC 方法结果几乎一致。
+  - `models/lpv_soc_internal`
+  - `reports/stage13b_soc_internal_ablation/full/ablation_report.md`
+  - 当前结论是“保留为研究接口，不进入主线”。
 
 ### 当前阻塞点
 
-- 35 个阶段 3 频响文件中，仅 1 个工作点包含 `cs_avg_n` 相关输出，34 个工作点缺失。
-- 因此不能直接批量构造 35 点 `H_SOC^res`，必须先补跑阶段 3 或补齐缺失工作点输出。
+- `reports/stage13_thermal_aging_mismatch/summary.csv` 当前只有 `6` 行，已不是 288-case full aging 结果。如需作为当前证据引用，需要重跑 Stage 13 full。
 - 阶段 9 C replay 未通过的原因是本机 PATH 中未找到 `gcc`、`clang` 或 `cl`，不是 C 代码数值失败。
+- 当前缺少自测真实实验数据；Stage 19 已先建立并跑通 TU Berlin drive-cycle dataset 的公开数据结构验证入口。由于电芯与 Chen2020/当前 LPV 标定不完全一致，公开数据结果只作为结构验证和跨电芯 mismatch 诊断。
+- Stage 16 dynamic-gain 边界复查和 Stage18 current/guarded 复查都已完成：current 版精度最优但 max state clip `462`，guarded 版 max state clip `0` 且仍显著优于 SPMe+EKF 和原始 3DLPV 主线；后续推荐主线采用 guarded，current 保留为精度上界和消融对照。
+
+## 2026-05-19 当前优先级
+
+### P0：修正报告口径
+
+状态：已同步到 `README.md`。
+
+任务：
+
+- [x] 把“thermal observer 所有指标最强”改为更准确的 Stage 18 口径：
+  - SPMe+EKF：SOC 中位误差和 warning count 略优。
+  - 3DLPV+电压残差校正：端电压预测、运行时间和 aging-stress 结论检查更优。
+- [x] 明确 SOC residual/internal 不进入当前主线。
+- [x] 明确 Stage 13 当前磁盘 summary 已被小规模复查覆盖。
+
+### P1：公开数据验证第一版
+
+状态：Stage 19 入口已实现；TU Berlin pilot/full 已在本机真实 CSV 上跑通。
+
+任务：
+
+- [x] 建立统一公开数据 trace schema：
+  - `time_s`
+  - `current_a`
+  - `voltage_v`
+  - `temperature_k`
+  - `reference_soc`
+  - `cycle_id`
+- [x] 扩展 schema 元数据：`cell_id`、`ambient_temperature_c`、`source_file`、`temperature_source` 和电流符号修正记录。
+- [x] 第一版导入 TU Berlin drive-cycle dataset CSV；若电芯与 Chen2020 不一致，报告中只声明为结构验证，不声称无标定跨电芯精确预测。
+- [x] 给公开数据验证增加独立报告，比较 `thermal_voltage_observer`、`thermal_voltage_ekf_dynamic_guarded_observer`、`thermal_voltage_ekf_dynamic_observer`、`spme_dynamic_surrogate_ekf` 和 `coulomb_integral_baseline`。
+- [x] 无数据路径验证通过：默认数据目录不存在时仍输出 `schema_discovery.csv`、空 `summary.csv/json` 和 Markdown 报告。
+- [x] 临时 TU-like CSV smoke 通过：1 个 case、5 个方法均可生成 method summary。
+- [x] 下载/解压 TU Berlin 数据，并把配置路径更新为 `data/public/Lithium-Ion Battery Drive Cycle Dataset/2_preprocessed`。
+- [x] 跑真实 pilot：
+```powershell
+.\.venv\Scripts\python scripts\run_stage19_public_drive_cycle_validation.py --run-set pilot --no-figures --fail-fast
+```
+- [x] 跑 full：
+```powershell
+.\.venv\Scripts\python scripts\run_stage19_public_drive_cycle_validation.py --run-set full --no-figures --fail-fast
+```
+- [x] full 结果记录：`60` cases、`300` method rows、无 hard failure；guarded dynamic EKF median SOC RMSE `0.0188992`、median voltage RMSE `0.0238720 V`、warning count `14`、fallback `0`，但 max state clip `8292`。
+- [x] 结果口径记录：公开数据上 dynamic EKF 大量贴边说明 Chen2020/当前 LPV 与 LG M50LT 存在动态极化尺度 mismatch，Stage 19 仍只作为结构验证和跨电芯 mismatch 诊断。
+
+### P1B：公开数据轻量标定-验证
+
+状态：Stage 20 已实现并完成 pilot/full。
+
+任务：
+
+- [x] 新增 `configs/stage20_public_calibration_validation.yaml`、`scripts/run_stage20_public_calibration_validation.py` 和 `src/p2d_soc/stage20_public_calibration_validation.py`。
+- [x] 复用 Stage19 loader，不重复实现公开数据 schema。
+- [x] 使用 calibration split：25C `BCDC/LA92/HWFET`。
+- [x] 使用 validation split：未参与标定的 `57` 条 CSV。
+- [x] 输出 `calibration_parameters.json`、`summary.csv/json`、`method_summary.csv`、`split_summary.csv` 和 `calibration_validation_report.md`。
+- [x] Full 标定参数：`capacity_scale_cal=1.0`、`voltage_bias_cal_v=-0.004 V`、`dynamic_gain_cal=1.19`。
+- [x] Validation 结论：`thermal_voltage_observer_calibrated` 相比未标定原始 observer 的 median voltage RMSE 从 `0.0459876 V` 降到 `0.0437508 V`，median SOC RMSE 从 `0.0360151` 降到 `0.0328247`。
+- [x] Validation 结论：`thermal_voltage_ekf_dynamic_guarded_calibrated_observer` 相比未标定 guarded EKF 基本无电压收益，state clip 仍高，说明 scalar 标定不足以解释公开数据上的动态 mismatch。
+- [ ] 下一轮若要继续增强公开数据证据，优先考虑 OCV/SOC correction table 或 temperature-specific dynamic gain，而不是继续调全局 scalar。
+
+### P2：Stage 16 dynamic-gain 主线化复查
+
+状态：clip 诊断、三组边界/噪声复查、guarded 保护候选和 Stage18 主线推荐口径均已完成；guarded 是后续推荐主线，current 是精度上界/消融候选。
+
+任务：
+
+- [x] 输出 `dynamic_gain_clip_diagnostics.csv`、`dynamic_gain_clip_group_summary.csv` 和 `dynamic_gain_clip_report.md`。
+- [x] 复查当前版 `bounds=[0.7, 1.5], q=1e-4`、保守版 `bounds=[0.8, 1.3], q=3e-5`、宽边界诊断版 `bounds=[0.5, 1.5], q=1e-4`。
+- [x] 确认当前版和保守版都满足 full median SOC/voltage 门槛，宽边界版仅作为诊断，不作为主线候选。
+- [x] 新增 `thermal_voltage_ekf_dynamic_guarded_observer`，只在电流阶跃段更新 `dynamic_gain`；full 结果 max state clip 为 `0`，median SOC RMSE `0.00828827`，median voltage RMSE `0.00755154 V`，warning count `19`，fallback count `0`。
+- [x] Stage18 multi-model comparison 同时复查 `thermal_voltage_ekf_dynamic_observer` 与 `thermal_voltage_ekf_dynamic_guarded_observer`，分别覆盖“最优精度”和“推荐主线稳健”口径。
+- [x] 输出 `guarded_dynamic_robustness_summary.csv` 和 `guarded_dynamic_robustness_report.md`，确认 guarded 在 228 cases / 110 个分组中 max state clip 和 fallback 均为 `0`。
+- [x] 报告中继续把 `dynamic_gain` 定义为经验动态极化 mismatch gain，不声明为完整电阻/SOH 辨识。
+
+### P3：自适应权重方案
+
+状态：待实现；本轮没有接入，避免 EKF 慢状态和权重变化同时影响结论。
+
+任务：
+
+- [ ] 先做 offline shadow replay，不改变在线 observer 输出。
+- [ ] 用 residual magnitude、LPV clip、innovation/covariance 诊断形成候选权重。
+- [ ] 确认权重方案独立于 Stage16 EKF 慢状态收益后，再决定是否进入在线闭环。
+
+### P4：整理 Stage 17/18/16 论文图表口径
+
+状态：结果已生成，待整理。
+
+任务：
+
+- [x] 使用 `reports/stage18_three_model_comparison/full/stage18_three_model_comparison_report.md` 作为 SPMe+EKF、原始 3DLPV、current dynamic EKF、guarded dynamic EKF 的主对比入口。
+- [x] 图表表述统一为：
+  - SOC：current dynamic EKF 最优，guarded dynamic EKF 接近。
+  - 电压：current dynamic EKF 最优，guarded dynamic EKF 次之，原始 3DLPV 明显优于 SPMe+EKF。
+  - 运行时间：原始 3DLPV 最快，SPMe+EKF 和 dynamic EKF 同量级但更慢。
+  - 稳健性：guarded dynamic EKF max state clip 为 `0`，current dynamic EKF 有 clip 风险；后续推荐主线采用 guarded。
+- [x] 避免把 ECM+EKF 作为唯一强基线；ECM+EKF 只作为简化学术基线。
+- [x] 加入 Stage16 full 结果时，明确 dynamic-gain 的经验性质和边界 clip 风险。
+
+### P5：C replay 阻塞解除
+
+状态：待本机安装或配置 C 编译器。
+
+任务：
+
+- [ ] 安装或配置 `gcc`、`clang` 或 `cl`。
+- [ ] 重跑：
+
+```powershell
+.\.venv\Scripts\python scripts\run_stage9_c_replay.py
+```
+
+- [ ] 若 C/Python clean replay 通过，再扩展到 Stage 8/12C representative traces。
+
+### P6：后续模型路线选择
+
+状态：待决策。
+
+候选：
+
+- 强化 SPMe+EKF：围绕 Stage 17 的 SOC 优势做解释、鲁棒性和资源评估。
+- 强化 3DLPV/EKF：围绕 guarded dynamic EKF 的 SOC+电压收益、runtime、无 state clip 稳健性做论文主线；current dynamic EKF 作为精度上界/消融对照。
+- 强化 ECM：单独重做 HPPC calibration、charge/discharge pulse separation 和 EKF tuning；不要混入当前 3DLPV 主线。
 
 ## 阶段 A：补齐 SOC internal 全网格频响与 ROM
 

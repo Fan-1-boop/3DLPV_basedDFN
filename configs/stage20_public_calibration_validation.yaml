@@ -1,0 +1,88 @@
+reference:
+  stage19_config: configs/stage19_public_drive_cycle_validation.yaml
+  stage7_config: configs/stage7_soc_estimator.yaml
+  stage12c_config: configs/stage12c_wide_soc_benchmark.yaml
+  stage16_config: configs/stage16_thermal_lpv_ekf.yaml
+  stage17_config: configs/stage17_spme_dynamic_surrogate_ekf.yaml
+
+input:
+  public_data_root: data/public/Lithium-Ion Battery Drive Cycle Dataset/2_preprocessed
+  file_glob: "**/*.csv"
+  spme_surrogate_model_dir: models/stage17_spme_dynamic_surrogate_ekf/full
+
+output:
+  data_dir: data/stage20_public_calibration_validation
+  report_dir: reports/stage20_public_calibration_validation
+  figure_dir: figures/stage20_public_calibration_validation
+
+dataset:
+  name: TU Berlin Lithium-Ion Battery Drive Cycle Dataset
+  url: https://depositonce.tu-berlin.de/items/7f68932b-4d43-4f49-a5d8-914b00039f87
+  cell_type: LG INR21700 M50LT
+  nominal_capacity_ah: 4.93
+  validation_scope: calibrated_public_transfer_not_full_dfn_identification
+  current_sign: auto_from_soc
+  discharge_positive: true
+  resample_dt_s: null
+
+methods:
+  - coulomb_integral_baseline
+  - thermal_voltage_observer
+  - thermal_voltage_observer_calibrated
+  - thermal_voltage_ekf_dynamic_guarded_observer
+  - thermal_voltage_ekf_dynamic_guarded_calibrated_observer
+  - thermal_voltage_ekf_dynamic_observer
+  - spme_dynamic_surrogate_ekf
+
+run_sets:
+  pilot:
+    resample_dt_s: 1.0
+    calibration:
+      ambient_temperature_c: 25.0
+      cycle_keywords: [BCDC, LA92, HWFET]
+    validation:
+      ambient_temperature_c: 25.0
+      exclude_calibration: true
+      max_cases: 3
+  full:
+    resample_dt_s: 1.0
+    calibration:
+      ambient_temperature_c: 25.0
+      cycle_keywords: [BCDC, LA92, HWFET]
+    validation:
+      ambient_temperature_c: null
+      exclude_calibration: true
+      max_cases: null
+
+calibration:
+  capacity_scale:
+    initial: 1.0
+    bounds: [0.95, 1.05]
+    coarse_points: 11
+  voltage_bias_cal_v:
+    initial: 0.0
+    bounds: [-0.08, 0.08]
+    coarse_points: 17
+  dynamic_gain_cal:
+    initial: 1.0
+    bounds: [0.5, 1.5]
+    coarse_points: 21
+  fine:
+    enabled: true
+    top_k: 5
+    voltage_bias_radius_v: 0.01
+    dynamic_gain_radius: 0.05
+    voltage_bias_points: 11
+    dynamic_gain_points: 11
+
+validation:
+  voltage_rmse_warn_v: 0.20
+  max_abs_voltage_residual_warn_v: 0.50
+  soc_rmse_warn: 0.20
+  ekf_fallback_count_warn: 0
+  min_dynamic_current_range_a: 0.05
+  min_sample_count: 5
+
+figures:
+  dpi: 180
+  trace_limit: 4

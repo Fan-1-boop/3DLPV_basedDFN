@@ -1,6 +1,8 @@
 input:
   stage17_replay_trace_dir: data/stage17_spme_dynamic_surrogate_ekf/full/replay_traces
   stage17_summary_csv: reports/stage17_spme_dynamic_surrogate_ekf/full/summary.csv
+  stage16_ekf_trace_dir: data/stage16_thermal_lpv_ekf/stage12c/full
+  stage16_summary_csv: reports/stage16_thermal_lpv_ekf/stage12c/full/summary.csv
 
 output:
   data_dir: data/stage18_three_model_comparison
@@ -12,6 +14,10 @@ methods:
     display_name: SPMe+EKF
   thermal_voltage_observer:
     display_name: 3DLPV+电压残差校正
+  thermal_voltage_ekf_dynamic_observer:
+    display_name: 3DLPV+动态增益EKF
+  thermal_voltage_ekf_dynamic_guarded_observer:
+    display_name: 3DLPV+动态增益EKF(guarded)
 
 truth:
   display_name: 高保真DFN模型
@@ -27,6 +33,7 @@ validation:
   max_abs_voltage_residual_warn_v: 0.10
   soc_rmse_warn: 0.05
   ekf_max_cov_trace_warn: 1.0
+  ekf_fallback_count_warn: 0
 
 figures:
   dpi: 180

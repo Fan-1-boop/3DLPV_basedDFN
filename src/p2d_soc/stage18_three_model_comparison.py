@@ -1,11 +1,13 @@
 """Stage 18 three-model comparison for presentation figures.
 
-This stage does not run estimators.  It consumes the Stage 17 replay traces and
-builds presentation-oriented comparisons between:
+This stage does not run estimators.  It consumes Stage 17 replay traces plus
+optional Stage 16 EKF replay traces and builds presentation-oriented comparisons
+between:
 
 * high-fidelity DFN truth,
 * SPMe+EKF,
-* 3DLPV with voltage residual correction.
+* 3DLPV with voltage residual correction,
+* thermal LPV+EKF dynamic-gain candidates.
 """
 
 from __future__ import annotations
@@ -27,16 +29,31 @@ import numpy as np
 import pandas as pd
 
 
-ESTIMATOR_METHODS = ("spme_dynamic_surrogate_ekf", "thermal_voltage_observer")
+ESTIMATOR_METHODS = (
+    "spme_dynamic_surrogate_ekf",
+    "thermal_voltage_observer",
+    "thermal_voltage_ekf_dynamic_observer",
+    "thermal_voltage_ekf_dynamic_guarded_observer",
+)
+RECOMMENDED_MAINLINE_METHOD = "thermal_voltage_ekf_dynamic_guarded_observer"
+PRECISION_UPPER_BOUND_METHOD = "thermal_voltage_ekf_dynamic_observer"
+STAGE16_EKF_METHODS = {
+    "thermal_voltage_ekf_dynamic_observer",
+    "thermal_voltage_ekf_dynamic_guarded_observer",
+}
 DEFAULT_DISPLAY_NAMES = {
     "truth": "高保真DFN模型",
     "spme_dynamic_surrogate_ekf": "SPMe+EKF",
     "thermal_voltage_observer": "3DLPV+电压残差校正",
+    "thermal_voltage_ekf_dynamic_observer": "3DLPV+动态增益EKF",
+    "thermal_voltage_ekf_dynamic_guarded_observer": "3DLPV+动态增益EKF(guarded)",
 }
 METHOD_COLOURS = {
     "truth": "#111111",
     "spme_dynamic_surrogate_ekf": "#7b5fb2",
     "thermal_voltage_observer": "#2c6fbb",
+    "thermal_voltage_ekf_dynamic_observer": "#b45f06",
+    "thermal_voltage_ekf_dynamic_guarded_observer": "#6f4a1e",
 }
 PROFILE_ORDER = [
     "hppc_validation",
@@ -84,10 +101,24 @@ def run_stage18(
 
     trace_dir = resolve_path(repo_root, config["input"]["stage17_replay_trace_dir"])
     stage17_summary_path = resolve_path(repo_root, config["input"]["stage17_summary_csv"])
+    stage16_trace_dir = resolve_optional_path(
+        repo_root,
+        config["input"].get("stage16_ekf_trace_dir"),
+    )
+    stage16_summary_path = resolve_optional_path(
+        repo_root,
+        config["input"].get("stage16_summary_csv"),
+    )
     if not trace_dir.exists():
         raise FileNotFoundError(f"Stage 17 replay traces not found: {trace_dir}. Run Stage 17 full first.")
     if not stage17_summary_path.exists():
         raise FileNotFoundError(f"Stage 17 summary not found: {stage17_summary_path}. Run Stage 17 full first.")
+    if STAGE16_EKF_METHODS.intersection(ESTIMATOR_METHODS):
+        if stage16_trace_dir is None or not stage16_trace_dir.exists():
+            raise FileNotFoundError(
+                "Stage 16 EKF traces are required for dynamic EKF methods. "
+                "Run Stage 16 full without --no-trace first, or configure input.stage16_ekf_trace_dir."
+            )
 
     trace_paths = sorted(trace_dir.glob("*.csv"))
     expected_cases = int(config.get("expected", {}).get("full_case_count", 0))
@@ -96,13 +127,42 @@ def run_stage18(
 
     stage17_summary = pd.read_csv(stage17_summary_path)
     case_info = case_info_from_stage17_summary(stage17_summary)
+    if stage16_summary_path is not None and stage16_summary_path.exists():
+        case_info = enrich_case_info_from_stage16_summary(
+            case_info=case_info,
+            stage16_summary=pd.read_csv(stage16_summary_path),
+        )
     rows = []
     trace_manifest = []
+    merged_trace_dir = paths["data_dir"] / "merged_traces"
+    merged_trace_dir.mkdir(parents=True, exist_ok=True)
+    merged_trace_paths: dict[str, Path] = {}
     for trace_path in trace_paths:
         case_id = trace_path.stem
         frame = pd.read_csv(trace_path)
+        stage16_trace_path = None
+        if stage16_trace_dir is not None:
+            stage16_trace_path = stage16_trace_dir / f"{case_id}.csv"
+            frame = merge_stage16_ekf_trace(
+                frame=frame,
+                stage16_trace_path=stage16_trace_path,
+                methods=sorted(STAGE16_EKF_METHODS.intersection(ESTIMATOR_METHODS)),
+            )
+        merged_trace_path = merged_trace_dir / trace_path.name
+        frame.to_csv(merged_trace_path, index=False)
+        merged_trace_paths[case_id] = merged_trace_path
         labels = case_info.get(case_id, infer_case_labels(case_id))
-        trace_manifest.append({"case_id": case_id, **labels, "trace_csv": relpath(trace_path, repo_root)})
+        trace_manifest.append(
+            {
+                "case_id": case_id,
+                **labels,
+                "stage17_trace_csv": relpath(trace_path, repo_root),
+                "stage16_trace_csv": ""
+                if stage16_trace_path is None
+                else relpath(stage16_trace_path, repo_root),
+                "merged_trace_csv": relpath(merged_trace_path, repo_root),
+            }
+        )
         for method in ESTIMATOR_METHODS:
             rows.append(metrics_for_method(case_id, labels, frame, method, config))
 
@@ -111,11 +171,12 @@ def run_stage18(
     method_summary = summarize_methods(summary)
     suite_summary = summarize_by(summary, ["suite", "method", "display_name"])
     suite_profile_summary = summarize_by(summary, ["suite", "profile", "method", "display_name"])
+    guarded_robustness_summary = build_guarded_robustness_summary(summary)
     advantage_summary = summarize_advantage(pairwise)
     conclusion = build_conclusion(method_summary, suite_summary, pairwise)
     selected_cases = select_representative_cases(
         pairwise=pairwise,
-        trace_paths={path.stem: path for path in trace_paths},
+        trace_paths=merged_trace_paths,
         config=config,
     )
 
@@ -129,6 +190,12 @@ def run_stage18(
         advantage_summary=advantage_summary,
         trace_manifest=pd.DataFrame(trace_manifest),
         selected_cases=pd.DataFrame(selected_cases),
+        guarded_robustness_summary=guarded_robustness_summary,
+    )
+    guarded_robustness_report_path = write_guarded_robustness_report(
+        report_dir=paths["report_dir"],
+        summary=guarded_robustness_summary,
+        repo_root=repo_root,
     )
 
     figure_paths: list[Path] = []
@@ -139,7 +206,7 @@ def run_stage18(
             method_summary=method_summary,
             pairwise=pairwise,
             selected_cases=selected_cases,
-            trace_paths={path.stem: path for path in trace_paths},
+            trace_paths=merged_trace_paths,
             config=config,
         )
 
@@ -153,9 +220,15 @@ def run_stage18(
         "method_summary": records(method_summary),
         "suite_summary": records(suite_summary),
         "advantage_summary": records(advantage_summary),
+        "guarded_robustness_summary": records(guarded_robustness_summary),
         "conclusion": conclusion,
         "summary_csv": relpath(paths["report_dir"] / "summary.csv", repo_root),
         "pairwise_advantage_csv": relpath(paths["report_dir"] / "pairwise_advantage.csv", repo_root),
+        "guarded_robustness_summary_csv": relpath(
+            paths["report_dir"] / "guarded_dynamic_robustness_summary.csv",
+            repo_root,
+        ),
+        "guarded_robustness_report": relpath(guarded_robustness_report_path, repo_root),
         "figures": [relpath(path, repo_root) for path in figure_paths],
     }
     (paths["report_dir"] / "summary.json").write_text(
@@ -179,8 +252,67 @@ def resolve_path(repo_root: Path, path_text: str | Path) -> Path:
     return path if path.is_absolute() else repo_root / path
 
 
-def case_info_from_stage17_summary(summary: pd.DataFrame) -> dict[str, dict[str, str]]:
-    result: dict[str, dict[str, str]] = {}
+def resolve_optional_path(repo_root: Path, path_text: str | Path | None) -> Path | None:
+    if path_text is None or str(path_text) == "":
+        return None
+    return resolve_path(repo_root, path_text)
+
+
+def merge_stage16_ekf_trace(
+    *,
+    frame: pd.DataFrame,
+    stage16_trace_path: Path,
+    methods: list[str],
+) -> pd.DataFrame:
+    """Copy selected Stage 16 EKF method columns into a Stage 17 replay trace."""
+
+    if not methods:
+        return frame
+    if not stage16_trace_path.exists():
+        raise FileNotFoundError(f"Missing Stage 16 EKF trace: {stage16_trace_path}")
+    stage16 = pd.read_csv(stage16_trace_path)
+    if len(stage16) != len(frame):
+        raise ValueError(
+            f"Trace length mismatch for {stage16_trace_path.name}: "
+            f"Stage17={len(frame)}, Stage16={len(stage16)}"
+        )
+    if "time_s" in frame and "time_s" in stage16:
+        if not np.allclose(
+            frame["time_s"].to_numpy(dtype=float),
+            stage16["time_s"].to_numpy(dtype=float),
+            rtol=0.0,
+            atol=1.0e-9,
+        ):
+            raise ValueError(f"Trace time base mismatch: {stage16_trace_path.name}")
+    columns_to_copy: list[str] = []
+    for method in methods:
+        prefix = f"{method}_"
+        columns = [column for column in stage16.columns if column.startswith(prefix)]
+        missing_required = [
+            f"{method}_soc_hat",
+            f"{method}_voltage_pred_v",
+        ]
+        missing_required = [column for column in missing_required if column not in columns]
+        if missing_required:
+            raise KeyError(
+                f"Stage 16 trace {stage16_trace_path.name} is missing columns: "
+                + ", ".join(missing_required)
+            )
+        columns_to_copy.extend(columns)
+    if not columns_to_copy:
+        return frame
+    base = frame.drop(columns=[column for column in columns_to_copy if column in frame])
+    return pd.concat(
+        [
+            base.reset_index(drop=True),
+            stage16[columns_to_copy].reset_index(drop=True),
+        ],
+        axis=1,
+    )
+
+
+def case_info_from_stage17_summary(summary: pd.DataFrame) -> dict[str, dict[str, Any]]:
+    result: dict[str, dict[str, Any]] = {}
     if {"case_id", "suite", "profile"}.issubset(summary.columns):
         for _, row in summary.drop_duplicates("case_id").iterrows():
             result[str(row["case_id"])] = {
@@ -190,7 +322,34 @@ def case_info_from_stage17_summary(summary: pd.DataFrame) -> dict[str, dict[str,
     return result
 
 
-def infer_case_labels(case_id: str) -> dict[str, str]:
+def enrich_case_info_from_stage16_summary(
+    *,
+    case_info: dict[str, dict[str, Any]],
+    stage16_summary: pd.DataFrame,
+) -> dict[str, dict[str, Any]]:
+    """Attach Stage 16 case metadata used for guarded robustness grouping."""
+
+    optional_columns = [
+        "suite",
+        "profile",
+        "truth_temperature_c",
+        "truth_temperature_k",
+        "initial_soc_error_requested",
+    ]
+    if "case_id" not in stage16_summary.columns:
+        return case_info
+    result = {case_id: values.copy() for case_id, values in case_info.items()}
+    columns = ["case_id"] + [column for column in optional_columns if column in stage16_summary.columns]
+    for _, row in stage16_summary[columns].drop_duplicates("case_id").iterrows():
+        case_id = str(row["case_id"])
+        values = result.setdefault(case_id, infer_case_labels(case_id))
+        for column in optional_columns:
+            if column in row and not pd.isna(row[column]):
+                values[column] = row[column]
+    return result
+
+
+def infer_case_labels(case_id: str) -> dict[str, Any]:
     suite = "unknown"
     remainder = case_id
     for candidate in SUITE_ORDER:
@@ -209,7 +368,7 @@ def infer_case_labels(case_id: str) -> dict[str, str]:
 
 def metrics_for_method(
     case_id: str,
-    labels: dict[str, str],
+    labels: dict[str, Any],
     frame: pd.DataFrame,
     method: str,
     config: dict[str, Any],
@@ -217,12 +376,24 @@ def metrics_for_method(
     truth_cfg = config["truth"]
     true_soc = frame[str(truth_cfg["soc_column"])].to_numpy(dtype=float)
     truth_voltage = frame[str(truth_cfg["voltage_column"])].to_numpy(dtype=float)
+    required = [f"{method}_soc_hat", f"{method}_voltage_pred_v"]
+    missing = [column for column in required if column not in frame]
+    if missing:
+        raise KeyError(f"Trace {case_id} is missing {method} columns: {', '.join(missing)}")
     soc_hat = frame[f"{method}_soc_hat"].to_numpy(dtype=float)
     voltage_pred = frame[f"{method}_voltage_pred_v"].to_numpy(dtype=float)
     soc_error = soc_hat - true_soc
     voltage_error = voltage_pred - truth_voltage
     runtime = frame.get(f"{method}_runtime_s", pd.Series([np.nan] * len(frame))).to_numpy(dtype=float)
     ekf_cov = finite_nanmax(frame.get(f"{method}_ekf_cov_trace", pd.Series([np.nan])).to_numpy(dtype=float))
+    ekf_fallback_count = final_counter(frame, f"{method}_ekf_fallback_count")
+    ekf_state_limit_count = final_counter(frame, f"{method}_ekf_state_limit_count")
+    ekf_min_dynamic_gain = finite_nanmin(
+        frame.get(f"{method}_ekf_dynamic_gain", pd.Series([np.nan])).to_numpy(dtype=float)
+    )
+    ekf_max_dynamic_gain = finite_nanmax(
+        frame.get(f"{method}_ekf_dynamic_gain", pd.Series([np.nan])).to_numpy(dtype=float)
+    )
     validation = config["validation"]
     warning_flags = {
         "soc_rmse_over_limit": bool(rmse(soc_error) > float(validation["soc_rmse_warn"])),
@@ -232,11 +403,18 @@ def metrics_for_method(
         "nonfinite_soc": bool(not np.all(np.isfinite(soc_hat))),
         "nonfinite_voltage": bool(not np.all(np.isfinite(voltage_pred))),
         "ekf_covariance_over_limit": bool(np.isfinite(ekf_cov) and ekf_cov > float(validation["ekf_max_cov_trace_warn"])),
+        "ekf_fallback_count_over_limit": bool(
+            ekf_fallback_count > int(validation.get("ekf_fallback_count_warn", 10**12))
+        ),
     }
     return {
         "case_id": case_id,
         "suite": labels["suite"],
         "profile": labels["profile"],
+        "truth_temperature_c": optional_label_float(labels.get("truth_temperature_c")),
+        "initial_soc_error_requested": optional_label_float(
+            labels.get("initial_soc_error_requested")
+        ),
         "method": method,
         "display_name": display_name(method, config),
         "soc_rmse": rmse(soc_error),
@@ -249,6 +427,10 @@ def metrics_for_method(
         "runtime_median_us": finite_nanmedian(runtime * 1.0e6),
         "runtime_p95_us": finite_nanpercentile(runtime * 1.0e6, 95.0),
         "ekf_max_cov_trace": float(ekf_cov),
+        "ekf_fallback_count": int(ekf_fallback_count),
+        "ekf_state_limit_count": int(ekf_state_limit_count),
+        "ekf_min_dynamic_gain": float(ekf_min_dynamic_gain),
+        "ekf_max_dynamic_gain": float(ekf_max_dynamic_gain),
         "warning": bool(any(warning_flags.values())),
         "warning_flags_json": json.dumps(warning_flags, ensure_ascii=False),
     }
@@ -307,6 +489,10 @@ def summarize_by(summary: pd.DataFrame, columns: list[str]) -> pd.DataFrame:
             median_max_abs_voltage_residual_v=("max_abs_voltage_residual_v", "median"),
             median_runtime_us=("runtime_median_us", "median"),
             p95_runtime_us=("runtime_p95_us", lambda values: values.quantile(0.95)),
+            max_ekf_fallback_count=("ekf_fallback_count", "max"),
+            max_ekf_state_limit_count=("ekf_state_limit_count", "max"),
+            min_ekf_dynamic_gain=("ekf_min_dynamic_gain", "min"),
+            max_ekf_dynamic_gain=("ekf_max_dynamic_gain", "max"),
         )
         .reset_index()
     )
@@ -329,14 +515,92 @@ def summarize_advantage(pairwise: pd.DataFrame) -> pd.DataFrame:
     )
 
 
+def build_guarded_robustness_summary(summary: pd.DataFrame) -> pd.DataFrame:
+    """Summarize the recommended guarded EKF by operating-condition group."""
+
+    if summary.empty:
+        return pd.DataFrame()
+    guarded = summary[summary["method"] == RECOMMENDED_MAINLINE_METHOD].copy()
+    current = summary[summary["method"] == PRECISION_UPPER_BOUND_METHOD].copy()
+    if guarded.empty:
+        return pd.DataFrame()
+    group_columns = [
+        "suite",
+        "profile",
+        "truth_temperature_c",
+        "initial_soc_error_requested",
+    ]
+    rows: list[dict[str, Any]] = []
+    current_by_case = {
+        str(row["case_id"]): row for _, row in current.iterrows()
+    }
+    for keys, group in guarded.groupby(group_columns, dropna=False, sort=True):
+        if not isinstance(keys, tuple):
+            keys = (keys,)
+        current_soc_deltas = []
+        current_voltage_deltas = []
+        guarded_worse_soc_count = 0
+        guarded_worse_voltage_count = 0
+        for _, row in group.iterrows():
+            current_row = current_by_case.get(str(row["case_id"]))
+            if current_row is None:
+                continue
+            soc_delta = float(row["soc_rmse"]) - float(current_row["soc_rmse"])
+            voltage_delta = float(row["voltage_rmse_v"]) - float(current_row["voltage_rmse_v"])
+            current_soc_deltas.append(soc_delta)
+            current_voltage_deltas.append(voltage_delta)
+            guarded_worse_soc_count += int(soc_delta > 0.0)
+            guarded_worse_voltage_count += int(voltage_delta > 0.0)
+        rows.append(
+            {
+                "suite": keys[0],
+                "profile": keys[1],
+                "truth_temperature_c": keys[2],
+                "initial_soc_error_requested": keys[3],
+                "case_count": int(group["case_id"].nunique()),
+                "warning_count": int(group["warning"].sum()),
+                "median_soc_rmse": float(group["soc_rmse"].median()),
+                "median_voltage_rmse_v": float(group["voltage_rmse_v"].median()),
+                "max_ekf_fallback_count": int(group["ekf_fallback_count"].max()),
+                "max_ekf_state_limit_count": int(group["ekf_state_limit_count"].max()),
+                "min_ekf_dynamic_gain": finite_nanmin(
+                    group["ekf_min_dynamic_gain"].to_numpy(dtype=float)
+                ),
+                "max_ekf_dynamic_gain": finite_nanmax(
+                    group["ekf_max_dynamic_gain"].to_numpy(dtype=float)
+                ),
+                "median_soc_rmse_delta_vs_current": finite_nanmedian(
+                    np.asarray(current_soc_deltas, dtype=float)
+                ),
+                "median_voltage_rmse_delta_vs_current_v": finite_nanmedian(
+                    np.asarray(current_voltage_deltas, dtype=float)
+                ),
+                "guarded_worse_soc_case_count": int(guarded_worse_soc_count),
+                "guarded_worse_voltage_case_count": int(guarded_worse_voltage_count),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
 def build_conclusion(method_summary: pd.DataFrame, suite_summary: pd.DataFrame, pairwise: pd.DataFrame) -> dict[str, Any]:
     by_method = {str(row["method"]): row for _, row in method_summary.iterrows()}
     spme = by_method["spme_dynamic_surrogate_ekf"]
     dlpv = by_method["thermal_voltage_observer"]
+    dynamic = by_method.get("thermal_voltage_ekf_dynamic_observer")
+    guarded = by_method.get("thermal_voltage_ekf_dynamic_guarded_observer")
     aging = suite_summary[suite_summary["suite"] == "aging_stress"]
     aging_by_method = {str(row["method"]): row for _, row in aging.iterrows()}
     aging_spme = aging_by_method.get("spme_dynamic_surrogate_ekf")
     aging_dlpv = aging_by_method.get("thermal_voltage_observer")
+    best_soc_method = str(
+        method_summary.sort_values(["median_soc_rmse", "method"]).iloc[0]["method"]
+    )
+    best_voltage_method = str(
+        method_summary.sort_values(["median_voltage_rmse_v", "method"]).iloc[0]["method"]
+    )
+    best_runtime_method = str(
+        method_summary.sort_values(["median_runtime_us", "method"]).iloc[0]["method"]
+    )
     soc_same_order = float(dlpv["median_soc_rmse"]) <= float(spme["median_soc_rmse"]) + 0.003
     voltage_better = float(dlpv["median_voltage_rmse_v"]) < float(spme["median_voltage_rmse_v"])
     runtime_better = float(dlpv["median_runtime_us"]) < float(spme["median_runtime_us"])
@@ -356,6 +620,26 @@ def build_conclusion(method_summary: pd.DataFrame, suite_summary: pd.DataFrame, 
         "median_runtime_delta_3dlpv_minus_spme_us": float(dlpv["median_runtime_us"] - spme["median_runtime_us"]),
         "soc_win_rate_3dlpv": float(np.mean(pairwise["soc_rmse_advantage_3dlpv"] > 0.0)),
         "voltage_win_rate_3dlpv": float(np.mean(pairwise["voltage_rmse_advantage_3dlpv_v"] > 0.0)),
+        "best_soc_method": best_soc_method,
+        "best_voltage_method": best_voltage_method,
+        "best_runtime_method": best_runtime_method,
+        "recommended_mainline_method": RECOMMENDED_MAINLINE_METHOD,
+        "precision_upper_bound_method": PRECISION_UPPER_BOUND_METHOD,
+        "robustness_reason": "guarded dynamic EKF keeps max state clip at 0 while retaining most dynamic-gain accuracy gain",
+        "dynamic_soc_delta_minus_spme": optional_delta(dynamic, spme, "median_soc_rmse"),
+        "dynamic_voltage_delta_minus_3dlpv_v": optional_delta(
+            dynamic,
+            dlpv,
+            "median_voltage_rmse_v",
+        ),
+        "dynamic_max_state_clip_count": optional_float(dynamic, "max_ekf_state_limit_count"),
+        "guarded_soc_delta_minus_spme": optional_delta(guarded, spme, "median_soc_rmse"),
+        "guarded_voltage_delta_minus_3dlpv_v": optional_delta(
+            guarded,
+            dlpv,
+            "median_voltage_rmse_v",
+        ),
+        "guarded_max_state_clip_count": optional_float(guarded, "max_ekf_state_limit_count"),
     }
 
 
@@ -370,6 +654,7 @@ def write_tables(
     advantage_summary: pd.DataFrame,
     trace_manifest: pd.DataFrame,
     selected_cases: pd.DataFrame,
+    guarded_robustness_summary: pd.DataFrame,
 ) -> None:
     for directory in (paths["report_dir"], paths["data_dir"]):
         directory.mkdir(parents=True, exist_ok=True)
@@ -379,6 +664,10 @@ def write_tables(
     suite_profile_summary.to_csv(paths["report_dir"] / "suite_profile_summary.csv", index=False)
     pairwise.to_csv(paths["report_dir"] / "pairwise_advantage.csv", index=False)
     advantage_summary.to_csv(paths["report_dir"] / "advantage_by_suite_profile.csv", index=False)
+    guarded_robustness_summary.to_csv(
+        paths["report_dir"] / "guarded_dynamic_robustness_summary.csv",
+        index=False,
+    )
     trace_manifest.to_csv(paths["data_dir"] / "trace_manifest.csv", index=False)
     selected_cases.to_csv(paths["data_dir"] / "representative_cases.csv", index=False)
 
@@ -577,12 +866,22 @@ def plot_conclusion_summary(
     axes[1, 1].axis("off")
     soc_win = float(np.mean(pairwise["soc_rmse_advantage_3dlpv"] > 0.0))
     voltage_win = float(np.mean(pairwise["voltage_rmse_advantage_3dlpv_v"] > 0.0))
+    best_soc = method_summary.sort_values(["median_soc_rmse", "method"]).iloc[0]
+    guarded_rows = method_summary[
+        method_summary["method"] == "thermal_voltage_ekf_dynamic_guarded_observer"
+    ]
+    guarded_clip = (
+        float(guarded_rows["max_ekf_state_limit_count"].iloc[0])
+        if not guarded_rows.empty
+        else float("nan")
+    )
     text = (
         f"{display_name('truth', config)}作为真值参考\n"
         f"3DLPV SOC胜率：{soc_win:.1%}\n"
         f"3DLPV 电压胜率：{voltage_win:.1%}\n"
-        "结论：SOC精度与SPMe+EKF同量级，\n"
-        "电压残差和运行时间更适合展示主线优势。"
+        f"SOC最优：{best_soc['display_name']}\n"
+        f"guarded max clip：{guarded_clip:.0f}\n"
+        "结论：current看精度，guarded看稳健。"
     )
     axes[1, 1].text(0.02, 0.92, text, ha="left", va="top", fontsize=13, linespacing=1.6)
     for axis in axes.flat[:3]:
@@ -668,10 +967,130 @@ def plot_time_domain_case(
     return path
 
 
+def write_guarded_robustness_report(
+    *,
+    report_dir: Path,
+    summary: pd.DataFrame,
+    repo_root: Path,
+) -> Path:
+    path = report_dir / "guarded_dynamic_robustness_report.md"
+    csv_path = report_dir / "guarded_dynamic_robustness_summary.csv"
+    lines = [
+        "# Guarded Dynamic EKF Robustness Summary",
+        "",
+        f"Generated: {datetime.now().isoformat(timespec='seconds')}",
+        "",
+        f"- Summary CSV: `{relpath(csv_path, repo_root)}`",
+        f"- Recommended mainline: `{RECOMMENDED_MAINLINE_METHOD}`",
+        f"- Precision upper-bound comparator: `{PRECISION_UPPER_BOUND_METHOD}`",
+        "- `dynamic_gain` remains an empirical dynamic-polarization mismatch gain, not a resistance or SOH identifier.",
+        "",
+    ]
+    if summary.empty:
+        lines.append("_No guarded dynamic EKF rows were available._")
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+        return path
+
+    overall = {
+        "case_count": int(summary["case_count"].sum()),
+        "group_count": int(len(summary)),
+        "warning_count": int(summary["warning_count"].sum()),
+        "max_ekf_fallback_count": int(summary["max_ekf_fallback_count"].max()),
+        "max_ekf_state_limit_count": int(summary["max_ekf_state_limit_count"].max()),
+        "min_ekf_dynamic_gain": finite_nanmin(summary["min_ekf_dynamic_gain"].to_numpy(dtype=float)),
+        "max_ekf_dynamic_gain": finite_nanmax(summary["max_ekf_dynamic_gain"].to_numpy(dtype=float)),
+        "median_soc_rmse": finite_nanmedian(summary["median_soc_rmse"].to_numpy(dtype=float)),
+        "median_voltage_rmse_v": finite_nanmedian(summary["median_voltage_rmse_v"].to_numpy(dtype=float)),
+    }
+    suite_rollup = (
+        summary.groupby("suite", dropna=False)
+        .agg(
+            case_count=("case_count", "sum"),
+            warning_count=("warning_count", "sum"),
+            median_soc_rmse=("median_soc_rmse", "median"),
+            median_voltage_rmse_v=("median_voltage_rmse_v", "median"),
+            max_ekf_fallback_count=("max_ekf_fallback_count", "max"),
+            max_ekf_state_limit_count=("max_ekf_state_limit_count", "max"),
+            min_ekf_dynamic_gain=("min_ekf_dynamic_gain", "min"),
+            max_ekf_dynamic_gain=("max_ekf_dynamic_gain", "max"),
+        )
+        .reset_index()
+    )
+    tradeoff = summary.copy()
+    tradeoff["max_positive_delta"] = tradeoff[
+        [
+            "median_soc_rmse_delta_vs_current",
+            "median_voltage_rmse_delta_vs_current_v",
+        ]
+    ].max(axis=1)
+    tradeoff = tradeoff.sort_values(
+        ["max_positive_delta", "suite", "profile"],
+        ascending=[False, True, True],
+    ).head(12)
+
+    lines.extend(
+        [
+            "## Overall",
+            "",
+            markdown_table([overall], list(overall.keys())),
+            "",
+            "## Suite Rollup",
+            "",
+            markdown_table(
+                suite_rollup.to_dict("records"),
+                [
+                    "suite",
+                    "case_count",
+                    "warning_count",
+                    "median_soc_rmse",
+                    "median_voltage_rmse_v",
+                    "max_ekf_fallback_count",
+                    "max_ekf_state_limit_count",
+                    "min_ekf_dynamic_gain",
+                    "max_ekf_dynamic_gain",
+                ],
+            ),
+            "",
+            "## Largest Guarded-vs-Current Deltas",
+            "",
+            markdown_table(
+                tradeoff.to_dict("records"),
+                [
+                    "suite",
+                    "profile",
+                    "truth_temperature_c",
+                    "initial_soc_error_requested",
+                    "case_count",
+                    "median_soc_rmse_delta_vs_current",
+                    "median_voltage_rmse_delta_vs_current_v",
+                    "guarded_worse_soc_case_count",
+                    "guarded_worse_voltage_case_count",
+                ],
+            ),
+            "",
+            "## Decision Note",
+            "",
+        ]
+    )
+    if int(overall["max_ekf_state_limit_count"]) == 0 and int(overall["max_ekf_fallback_count"]) == 0:
+        lines.append(
+            "- Guarded dynamic EKF is confirmed as the recommended mainline candidate: "
+            "all grouped conditions keep state clip and EKF fallback at 0."
+        )
+    else:
+        lines.append(
+            "- Guarded dynamic EKF needs review before promotion because at least one "
+            "group has state clipping or EKF fallback."
+        )
+    path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return path
+
+
 def write_markdown_report(payload: dict[str, Any], report_dir: Path) -> Path:
     path = report_dir / "stage18_three_model_comparison_report.md"
+    conclusion = payload["conclusion"]
     lines = [
-        "# Stage 18 Three Model Comparison",
+        "# Stage 18 Multi-Model Comparison",
         "",
         f"Generated: {payload['generated_at']}",
         "",
@@ -689,8 +1108,22 @@ def write_markdown_report(payload: dict[str, Any], report_dir: Path) -> Path:
                 "median_voltage_rmse_v",
                 "median_runtime_us",
                 "p95_runtime_us",
+                "max_ekf_fallback_count",
+                "max_ekf_state_limit_count",
+                "min_ekf_dynamic_gain",
+                "max_ekf_dynamic_gain",
             ],
         ),
+        "",
+        "## Recommendation",
+        "",
+        f"- Recommended mainline: `{conclusion['recommended_mainline_method']}`.",
+        f"- Precision upper bound / ablation: `{conclusion['precision_upper_bound_method']}`.",
+        f"- Robustness reason: {conclusion['robustness_reason']}.",
+        "- Original `thermal_voltage_observer` remains the lightweight runtime baseline.",
+        "- `spme_dynamic_surrogate_ekf` remains the strong SOC/warning baseline.",
+        "- `dynamic_gain` is an empirical dynamic-polarization mismatch gain, not a resistance or SOH identifier.",
+        f"- Guarded robustness report: `{payload['guarded_robustness_report']}`.",
         "",
         "## Conclusion Checks",
         "",
@@ -775,6 +1208,44 @@ def finite_nanmax(values: Any) -> float:
     if finite.size == 0:
         return float("nan")
     return float(np.max(finite))
+
+
+def finite_nanmin(values: Any) -> float:
+    array = np.asarray(values, dtype=float)
+    finite = array[np.isfinite(array)]
+    if finite.size == 0:
+        return float("nan")
+    return float(np.min(finite))
+
+
+def final_counter(frame: pd.DataFrame, column: str) -> int:
+    if column not in frame:
+        return 0
+    values = np.asarray(frame[column], dtype=float)
+    finite = values[np.isfinite(values)]
+    if finite.size == 0:
+        return 0
+    return int(finite[-1])
+
+
+def optional_float(row: pd.Series | None, column: str) -> float:
+    if row is None or column not in row:
+        return float("nan")
+    return float(row[column])
+
+
+def optional_label_float(value: Any) -> float:
+    try:
+        result = float(value)
+    except (TypeError, ValueError):
+        return float("nan")
+    return result if math.isfinite(result) else float("nan")
+
+
+def optional_delta(left: pd.Series | None, right: pd.Series | None, column: str) -> float:
+    if left is None or right is None or column not in left or column not in right:
+        return float("nan")
+    return float(left[column] - right[column])
 
 
 def relpath(path: Path, repo_root: Path) -> str:

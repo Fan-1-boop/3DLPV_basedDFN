@@ -1,5 +1,9 @@
 # P2D-SOC 轻量化模型项目 TODO
 
+更新时间：2026-05-20
+
+> 当前文件保留早期阶段 0-9、SOC internal 和专利修订记录，作为历史 TODO。当前最新工程状态以 `README.md`、`TODO_NEXT.md` 以及 Stage 12C/16/17/18/19 报告为准。
+
 ## 项目目标
 
 构建一个基于 PyBaMM DFN/P2D 高保真模型的轻量化 SOC 预测与端电压估计模型。当前路线已经从“手推解析传递函数”调整为“高保真数值频响辨识 + Loewner 降阶 + LPV 输出融合”。
@@ -16,14 +20,16 @@ SOC 主状态（库仑积分）
 
 ## 当前状态
 
-- 阶段 0：已完成环境、依赖、目录和环境自检。
-- 阶段 1：已完成 PyBaMM DFN/P2D 高保真基准模型，使用 `Chen2020`、等温设置，并跑通 CC 与 Pulse 工况。
-- 阶段 3：已完成 `SOC × C-rate = 7 × 5` 二维网格频域响应提取，生成 35 个工作点频响数据。
-- 阶段 4：已完成端电压 `voltage_terminal` 的 4 阶 Loewner ROM，35 个工作点均稳定，34/35 个点通过默认误差阈值。
-- 阶段 5：已完成 LPV 输出融合原型，采用 35 个局部 ROM 全状态并行推进，总状态数 `140`。
-- 阶段 6：已完成 LPV 与高保真 DFN 的非网格时域对照验证。
-- 阶段 7：已完成 SOC 估计器通路原型，采用库仑积分主状态 + LPV 端电压预测 + 电压残差增益校正。
-- 当前关键结论：端电压 LPV 模型和第一版 SOC 闭环估计通路均已跑通；阶段 7 全工况验证中 8/8 个初始 SOC 偏差用例均优于开环库仑积分。
+- 阶段 0-9：早期二维等温 LPV、SOC observer、鲁棒性验证和 C 导出框架已完成；C replay 仍受本机 C 编译器缺失阻塞。
+- 阶段 10-11：三维 no-warmup thermal LPV 主线已完成，模型目录为 `models/thermal_lpv_output_blending`，网格为 `5 × 7 × 5 = 175` 个 workpoints，Stage 11 validation 通过。
+- 阶段 12C：宽工况多方法 benchmark 已完成，`thermal_voltage_observer` 在 228 cases 上取得 median SOC RMSE `0.0143019`、median voltage RMSE `0.00888771 V`。
+- 阶段 13B：SOC residual/internal 消融已完成，增益过小，不进入当前主线。
+- 阶段 17：新增 `spme_dynamic_surrogate_ekf` 对比。SPMe+EKF 的 median SOC RMSE `0.0133524` 略优于 3DLPV，但 voltage RMSE 较差。
+- 阶段 18：主线能力验证和多模型对比已完成。current dynamic EKF 在 SOC/电压中位 RMSE 上最优；guarded dynamic EKF 接近且 max state clip 为 `0`；原始 3DLPV 主线 runtime 最优；SPMe+EKF warning count 最低。Stage18 现已显式推荐 `thermal_voltage_ekf_dynamic_guarded_observer` 作为后续主线候选。
+- 阶段 16：thermal LPV EKF 扩展和 dynamic-gain clip 复查已完成。`thermal_voltage_ekf_dynamic_observer` 在 228 cases 上达到本轮候选门槛，median SOC RMSE `0.00818928`、median voltage RMSE `0.00699280 V`、fallback count `0`，但 max state clip 为 `462`；宽边界诊断版在 `52` 个 case 中低于 `0.7`，说明该状态确实在压低动态极化幅值。guarded 版 max state clip 为 `0`，median SOC RMSE `0.00828827`、median voltage RMSE `0.00755154 V`，作为稳健主线候选。
+- 阶段 19：TU Berlin 公开 drive-cycle 结构验证入口已实现，包含统一 trace schema、pilot/full 配置、五种方法 replay 和独立报告。当前本机数据路径为 `data/public/Lithium-Ion Battery Drive Cycle Dataset/2_preprocessed`，pilot 已发现 `60` 个预处理 CSV 并完成 3 个 25C case 的五方法结构验证，full 已覆盖全部 `60` 个预处理 CSV 且无 hard failure。
+- 阶段 20：TU Berlin 公开数据轻量标定-验证已完成。三参数 scalar 标定得到 `capacity_scale_cal=1.0`、`voltage_bias_cal_v=-0.004 V`、`dynamic_gain_cal=1.19`；validation split 上原始 thermal observer 小幅改善，但 guarded EKF 的 state clip 未降低，说明下一轮应考虑 OCV/SOC correction table 或 temperature-specific dynamic gain。
+- 当前关键结论：论文/报告主线推荐采用 guarded dynamic EKF；current dynamic EKF 保留为精度上界和消融对照。`dynamic_gain` 继续定义为 empirical dynamic-polarization mismatch gain，不写作电阻/SOH 辨识。SOC residual/internal 不进入主线；ECM+EKF 只保留历史基线，不再进入新的 Stage16 基准。
 
 ## 关键结果
 
@@ -415,3 +421,29 @@ SOC = (cbar_s_n - c_s_n_0pct) / (c_s_n_100pct - c_s_n_0pct)
 2. 若需要正式提交版，生成一个删除批注的 clean 版本，并保留当前 V4 作为带批注核对版。
 3. 后续继续检查权利要求书、摘要和实施例描述是否完全匹配“负极平均固相锂浓度 SOC + SOC 残差 ROM”的最终专利主线。
 4. 若专利中需要流程图，后续补画离线建模、在线估计和部署验证三阶段流程图。
+
+## 2026-05-19 文档同步记录
+
+当前主线状态：
+
+- `README.md` 已同步到 Stage 18 后的项目状态。
+- 当前主线仍为 `thermal_voltage_observer`，即三维 thermal LPV 端电压模型 + 电压残差 SOC 校正。
+- Stage 12C full 是当前最完整的宽工况多方法基准：
+  - `thermal_voltage_observer`: median SOC RMSE `0.0143019`，median voltage RMSE `0.00888771 V`，warning count `38/228`。
+  - `isothermal_voltage_observer`: median SOC RMSE `0.0190827`，median voltage RMSE `0.0181717 V`，warning count `74/228`。
+  - `ecm_2rc_ekf`: median SOC RMSE `0.0716803`，median voltage RMSE `0.0400935 V`，warning count `222/228`。
+- Stage 17 full 新增 `spme_dynamic_surrogate_ekf`：
+  - `spme_dynamic_surrogate_ekf`: median SOC RMSE `0.0133524`，median voltage RMSE 约 `0.0136 V`，warning count `17/228`。
+  - `thermal_voltage_observer`: median SOC RMSE `0.0143019`，median voltage RMSE `0.00888771 V`，warning count `38/228`。
+- Stage 18 three-model comparison 的准确表述：
+  - SPMe+EKF 在 SOC 中位误差和 warning count 上略优。
+  - 3DLPV+电压残差校正在端电压预测、运行时间和 aging-stress 结论检查上更优。
+  - 因此后续文档不应再写“thermal observer 所有指标最强”。
+- 当前 `reports/stage13_thermal_aging_mismatch/summary.csv` 已被小规模复查覆盖，只有 `6` 行；如需引用 288-case aging full 结果，需要重新运行 Stage 13 full 或引用 Stage 13B 历史消融报告中的 full 记录。
+
+下一步：
+
+1. 若论文/专利需要 aging full 表格，先重跑 `scripts/run_stage13_thermal_aging_mismatch.py --no-trace --fail-fast`。
+2. 若需要增强 SOC 精度对比，优先围绕 Stage 17 SPMe+EKF 做解释和图表，而不是重新引入 SOC residual/internal。
+3. 若需要更强 ECM baseline，把 ECM 标定和 EKF 噪声调参作为独立分支推进，避免干扰当前 3DLPV 主线。
+4. C replay 仍需安装或配置 `gcc`、`clang` 或 `cl` 后再继续。

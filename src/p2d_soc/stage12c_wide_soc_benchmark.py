@@ -9,6 +9,7 @@ import json
 import math
 import os
 from pathlib import Path
+from time import perf_counter
 from typing import Any
 
 import matplotlib
@@ -47,9 +48,25 @@ METHOD_COLOURS = {
     "isothermal_voltage_observer": "#c75146",
     "thermal_voltage_observer": "#2c6fbb",
     "thermal_voltage_ekf_observer": "#0f8c8c",
+    "thermal_voltage_ekf_capacity_observer": "#138f5a",
+    "thermal_voltage_ekf_temperature_observer": "#7a68a6",
+    "thermal_voltage_ekf_dynamic_observer": "#b45f06",
+    "thermal_voltage_ekf_dynamic_guarded_observer": "#6f4a1e",
+    "thermal_voltage_ekf_dynamic_conservative_observer": "#8a4b08",
+    "thermal_voltage_ekf_dynamic_wide_observer": "#c27f2a",
     "global_lpv_residual_observer": "#4b8f3a",
     "global_lpv_sid_residual_observer": "#7b5fb2",
     "global_lpv_sid_strict_residual_observer": "#9467bd",
+}
+
+THERMAL_EKF_METHODS = {
+    "thermal_voltage_ekf_observer",
+    "thermal_voltage_ekf_capacity_observer",
+    "thermal_voltage_ekf_temperature_observer",
+    "thermal_voltage_ekf_dynamic_observer",
+    "thermal_voltage_ekf_dynamic_guarded_observer",
+    "thermal_voltage_ekf_dynamic_conservative_observer",
+    "thermal_voltage_ekf_dynamic_wide_observer",
 }
 
 MIN_DYNAMIC_CURRENT_A = 0.05
@@ -441,19 +458,23 @@ def run_wide_benchmark(
         path.mkdir(parents=True, exist_ok=True)
     parameter_values = pybamm.ParameterValues(str(stage10_config["parameter_set"]))
     nominal_capacity_ah = float(parameter_values["Nominal cell capacity [A.h]"])
-    ecm_params = load_or_calibrate_ecm_parameters(
-        config=config,
-        stage10_config=stage10_config,
-        repo_root=repo_root,
-        nominal_capacity_ah=nominal_capacity_ah,
-        force_recalibration=force_recalibration,
+    configured_methods = set(str(method) for method in config["methods"])
+    ecm_params = None
+    if "ecm_2rc_ekf" in configured_methods:
+        ecm_params = load_or_calibrate_ecm_parameters(
+            config=config,
+            stage10_config=stage10_config,
+            repo_root=repo_root,
+            nominal_capacity_ah=nominal_capacity_ah,
+            force_recalibration=force_recalibration,
     )
     rows: list[dict[str, Any]] = []
+    dynamic_gain_diagnostic_rows: list[dict[str, Any]] = []
     trace_paths: dict[str, Path] = {}
     for case in cases:
         print(f"Running stage 12C case: {case.case_id}")
         try:
-            case_rows, trace_path = run_benchmark_case(
+            case_rows, trace_path, case_dynamic_gain_rows = run_benchmark_case(
                 case=case,
                 config=config,
                 stage10_config=stage10_config,
@@ -466,6 +487,7 @@ def run_wide_benchmark(
                 write_trace=write_trace,
             )
             rows.extend(case_rows)
+            dynamic_gain_diagnostic_rows.extend(case_dynamic_gain_rows)
             if trace_path is not None:
                 trace_paths[case.case_id] = trace_path
         except Exception as exc:
@@ -489,6 +511,14 @@ def run_wide_benchmark(
     frame = pd.DataFrame(rows)
     csv_path = paths["report_dir"] / "summary.csv"
     frame.to_csv(csv_path, index=False)
+    dynamic_gain_outputs = write_dynamic_gain_diagnostics(
+        diagnostic_rows=dynamic_gain_diagnostic_rows,
+        summary_rows=frame,
+        config=config,
+        report_dir=paths["report_dir"],
+        repo_root=repo_root,
+        run_set=run_set,
+    )
     figure_paths: dict[str, list[Path]] = {"trace": [], "summary": [], "ecm": []}
     if write_figures and not frame.empty:
         if write_trace:
@@ -505,11 +535,12 @@ def run_wide_benchmark(
             figure_dir=paths["figure_dir"],
             config=config,
         )
-        figure_paths["ecm"] = write_ecm_parameter_figures(
-            ecm_params=ecm_params,
-            figure_dir=paths["figure_dir"] / "ecm_parameters",
-            dpi=int(config["figures"].get("dpi", 180)),
-        )
+        if ecm_params is not None:
+            figure_paths["ecm"] = write_ecm_parameter_figures(
+                ecm_params=ecm_params,
+                figure_dir=paths["figure_dir"] / "ecm_parameters",
+                dpi=int(config["figures"].get("dpi", 180)),
+            )
     method_summary, suite_summary, pair_summary = build_summaries(frame)
     report_path = write_markdown_report(
         rows=frame,
@@ -518,6 +549,7 @@ def run_wide_benchmark(
         pair_summary=pair_summary,
         ecm_params=ecm_params,
         figure_paths=figure_paths,
+        dynamic_gain_report_path=dynamic_gain_outputs.get("report_path"),
         run_set=run_set,
         report_dir=paths["report_dir"],
     )
@@ -529,14 +561,27 @@ def run_wide_benchmark(
         "case_count": int(len(cases)),
         "failed_case_count": int(sum(not bool(row.get("success", False)) for row in rows)),
         "config": config,
-        "ecm_parameter_metadata": ecm_params.metadata,
+        "ecm_parameter_metadata": ecm_params.metadata if ecm_params is not None else {},
         "method_summary": method_summary,
         "suite_summary": suite_summary,
         "pair_summary": pair_summary,
+        "dynamic_gain_diagnostics": dynamic_gain_outputs.get("summary", {}),
         "output_files": {
             "summary_csv": relpath(csv_path, repo_root),
             "summary_json": relpath(json_path, repo_root),
             "benchmark_report": relpath(report_path, repo_root),
+            "dynamic_gain_clip_diagnostics_csv": relpath(
+                dynamic_gain_outputs.get("case_csv"),
+                repo_root,
+            ),
+            "dynamic_gain_clip_group_summary_csv": relpath(
+                dynamic_gain_outputs.get("group_csv"),
+                repo_root,
+            ),
+            "dynamic_gain_clip_report": relpath(
+                dynamic_gain_outputs.get("report_path"),
+                repo_root,
+            ),
             "trace_figures": [relpath(path, repo_root) for path in figure_paths["trace"]],
             "summary_figures": [
                 relpath(path, repo_root)
@@ -554,6 +599,18 @@ def run_wide_benchmark(
         "summary_csv": relpath(csv_path, repo_root),
         "summary_json": relpath(json_path, repo_root),
         "benchmark_report": relpath(report_path, repo_root),
+        "dynamic_gain_clip_diagnostics_csv": relpath(
+            dynamic_gain_outputs.get("case_csv"),
+            repo_root,
+        ),
+        "dynamic_gain_clip_group_summary_csv": relpath(
+            dynamic_gain_outputs.get("group_csv"),
+            repo_root,
+        ),
+        "dynamic_gain_clip_report": relpath(
+            dynamic_gain_outputs.get("report_path"),
+            repo_root,
+        ),
         "row_count": int(len(rows)),
         "case_count": int(len(cases)),
         "failed_case_count": int(sum(not bool(row.get("success", False)) for row in rows)),
@@ -569,12 +626,12 @@ def run_benchmark_case(
     stage10_config: dict[str, Any],
     stage7_config: dict[str, Any],
     nominal_capacity_ah: float,
-    ecm_params: ECM2RCParameterTable,
+    ecm_params: ECM2RCParameterTable | None,
     repo_root: Path,
     data_dir: Path,
     report_dir: Path,
     write_trace: bool,
-) -> tuple[list[dict[str, Any]], Path | None]:
+) -> tuple[list[dict[str, Any]], Path | None, list[dict[str, Any]]]:
     """Run one case across all configured Stage 12C methods."""
 
     signal = build_signal(
@@ -624,6 +681,8 @@ def run_benchmark_case(
     }
     methods = set(str(method) for method in config["methods"])
     if "ecm_2rc_ekf" in methods:
+        if ecm_params is None:
+            raise ValueError("ecm_2rc_ekf was requested but ECM parameters are unavailable")
         traces["ecm_2rc_ekf"] = run_ecm_ekf_trace(
             parameter_table=ecm_params,
             config=config,
@@ -657,17 +716,17 @@ def run_benchmark_case(
             temperature_k=observer_temperature_k,
             initial_soc_estimate=initial_soc_estimate,
         )
-    if "thermal_voltage_ekf_observer" in methods:
+    for method in sorted(methods.intersection(THERMAL_EKF_METHODS)):
         thermal_ekf_model = load_thermal_lpv_model(
             repo_root / config["input"]["thermal_lpv_model_dir"]
         )
         apply_online_settings(thermal_ekf_model, stage7_config, config)
-        traces["thermal_voltage_ekf_observer"] = run_thermal_observer_trace(
+        traces[method] = run_thermal_observer_trace(
             observer=ThermalLPVEKFSOCObserver(
                 thermal_lpv_model=thermal_ekf_model,
                 observer_config=observer_config,
                 ekf_config=ThermalLPVEKFConfig.from_dict(
-                    config.get("thermal_lpv_ekf", {})
+                    thermal_lpv_ekf_config_for_method(config, method)
                 ),
             ),
             time_s=signal.time_s,
@@ -745,6 +804,14 @@ def run_benchmark_case(
             data_dir=data_dir,
         )
 
+    dynamic_gain_diagnostic_rows = compute_dynamic_gain_case_diagnostics(
+        case=case,
+        config=config,
+        signal=signal,
+        truth=truth,
+        traces=traces,
+    )
+
     rows = []
     for method in config["methods"]:
         method = str(method)
@@ -795,7 +862,7 @@ def run_benchmark_case(
                 ),
             }
         )
-    return rows, trace_path
+    return rows, trace_path, dynamic_gain_diagnostic_rows
 
 
 def load_or_build_truth(
@@ -1290,14 +1357,15 @@ def run_ecm_ekf_trace(
     sample_dt = float(time_s[1] - time_s[0])
     records = []
     for index, current in enumerate(current_a):
-        records.append(
-            ekf.step(
-                current_a=float(current),
-                measured_voltage_v=float(measured_voltage_v[index]),
-                temperature_k=float(temperature_k[index]),
-                dt_s=0.0 if index == 0 else sample_dt,
-            )
+        start = perf_counter()
+        record = ekf.step(
+            current_a=float(current),
+            measured_voltage_v=float(measured_voltage_v[index]),
+            temperature_k=float(temperature_k[index]),
+            dt_s=0.0 if index == 0 else sample_dt,
         )
+        record["runtime_s"] = float(perf_counter() - start)
+        records.append(record)
     return records_to_trace(records)
 
 
@@ -1318,13 +1386,14 @@ def run_voltage_observer_trace(
     sample_dt = float(time_s[1] - time_s[0])
     records = []
     for index, current in enumerate(current_a):
-        records.append(
-            observer.step(
-                current_a=float(current),
-                measured_voltage_v=float(measured_voltage_v[index]),
-                dt_s=0.0 if index == 0 else sample_dt,
-            )
+        start = perf_counter()
+        record = observer.step(
+            current_a=float(current),
+            measured_voltage_v=float(measured_voltage_v[index]),
+            dt_s=0.0 if index == 0 else sample_dt,
         )
+        record["runtime_s"] = float(perf_counter() - start)
+        records.append(record)
     return records_to_trace(records)
 
 
@@ -1347,14 +1416,15 @@ def run_thermal_observer_trace(
     sample_dt = float(time_s[1] - time_s[0])
     records = []
     for index, current in enumerate(current_a):
-        records.append(
-            observer.step(
-                current_a=float(current),
-                measured_voltage_v=float(measured_voltage_v[index]),
-                temperature_k=float(temperature_k[index]),
-                dt_s=0.0 if index == 0 else sample_dt,
-            )
+        start = perf_counter()
+        record = observer.step(
+            current_a=float(current),
+            measured_voltage_v=float(measured_voltage_v[index]),
+            temperature_k=float(temperature_k[index]),
+            dt_s=0.0 if index == 0 else sample_dt,
         )
+        record["runtime_s"] = float(perf_counter() - start)
+        records.append(record)
     return records_to_trace(records)
 
 
@@ -1398,11 +1468,20 @@ def compute_metrics(
         ekf_cov_trace = np.nan
         ekf_diverged = False
         ekf_fallback_count = 0
+        ekf_state_limit_count = 0
         ekf_max_abs_voltage_bias_v = np.nan
+        ekf_max_abs_temperature_bias_k = np.nan
+        ekf_min_capacity_scale_hat = np.nan
+        ekf_max_capacity_scale_hat = np.nan
+        ekf_min_dynamic_gain = np.nan
+        ekf_max_dynamic_gain = np.nan
+        runtime_median_us = np.nan
+        runtime_p95_us = np.nan
         voltage_available = False
     else:
         estimated_soc = np.asarray(trace["soc_hat"], dtype=float)
         voltage_residual = np.asarray(trace["voltage_residual_v"], dtype=float)
+        runtime_s = np.asarray(trace.get("runtime_s", np.array([np.nan])), dtype=float)
         correction_disabled_fraction = float(
             np.mean(np.logical_not(trace["soc_correction_enabled"]))
         )
@@ -1419,11 +1498,33 @@ def compute_metrics(
         ekf_fallback_count = int(
             np.asarray(trace.get("ekf_fallback_count", np.array([0])), dtype=int)[-1]
         )
+        ekf_state_limit_count = int(
+            np.asarray(trace.get("ekf_state_limit_count", np.array([0])), dtype=int)[-1]
+        )
         ekf_voltage_bias = np.asarray(
             trace.get("ekf_voltage_bias_v", np.array([np.nan])),
             dtype=float,
         )
         ekf_max_abs_voltage_bias_v = finite_nanmax(np.abs(ekf_voltage_bias))
+        ekf_temperature_bias = np.asarray(
+            trace.get("ekf_temperature_bias_k", np.array([np.nan])),
+            dtype=float,
+        )
+        ekf_capacity_scale = np.asarray(
+            trace.get("ekf_capacity_scale_hat", np.array([np.nan])),
+            dtype=float,
+        )
+        ekf_dynamic_gain = np.asarray(
+            trace.get("ekf_dynamic_gain", np.array([np.nan])),
+            dtype=float,
+        )
+        ekf_max_abs_temperature_bias_k = finite_nanmax(np.abs(ekf_temperature_bias))
+        ekf_min_capacity_scale_hat = finite_nanmin(ekf_capacity_scale)
+        ekf_max_capacity_scale_hat = finite_nanmax(ekf_capacity_scale)
+        ekf_min_dynamic_gain = finite_nanmin(ekf_dynamic_gain)
+        ekf_max_dynamic_gain = finite_nanmax(ekf_dynamic_gain)
+        runtime_median_us = finite_nanmedian(runtime_s * 1.0e6)
+        runtime_p95_us = finite_nanpercentile(runtime_s * 1.0e6, 95.0)
         voltage_available = True
 
     soc_error = estimated_soc - true_soc
@@ -1478,7 +1579,15 @@ def compute_metrics(
         "ekf_max_cov_trace": float(ekf_cov_trace),
         "ekf_diverged": bool(ekf_diverged),
         "ekf_fallback_count": int(ekf_fallback_count),
+        "ekf_state_limit_count": int(ekf_state_limit_count),
         "ekf_max_abs_voltage_bias_v": float(ekf_max_abs_voltage_bias_v),
+        "ekf_max_abs_temperature_bias_k": float(ekf_max_abs_temperature_bias_k),
+        "ekf_min_capacity_scale_hat": float(ekf_min_capacity_scale_hat),
+        "ekf_max_capacity_scale_hat": float(ekf_max_capacity_scale_hat),
+        "ekf_min_dynamic_gain": float(ekf_min_dynamic_gain),
+        "ekf_max_dynamic_gain": float(ekf_max_dynamic_gain),
+        "runtime_median_us": float(runtime_median_us),
+        "runtime_p95_us": float(runtime_p95_us),
         "soc_min": float(np.min(estimated_soc)),
         "soc_max": float(np.max(estimated_soc)),
         "warning": bool(any(warning_flags.values())),
@@ -1623,6 +1732,12 @@ def write_trace_figure(
         "isothermal_voltage_observer",
         "thermal_voltage_observer",
         "thermal_voltage_ekf_observer",
+        "thermal_voltage_ekf_capacity_observer",
+        "thermal_voltage_ekf_temperature_observer",
+        "thermal_voltage_ekf_dynamic_observer",
+        "thermal_voltage_ekf_dynamic_guarded_observer",
+        "thermal_voltage_ekf_dynamic_conservative_observer",
+        "thermal_voltage_ekf_dynamic_wide_observer",
         "global_lpv_residual_observer",
         "global_lpv_sid_residual_observer",
         "global_lpv_sid_strict_residual_observer",
@@ -1664,10 +1779,32 @@ def write_trace_figure(
         axes[6].plot(time_min, trace["ecm_2rc_ekf_ekf_cov_trace"], label="ECM covariance trace", color=METHOD_COLOURS["ecm_2rc_ekf"])
     if "thermal_voltage_ekf_observer_ekf_cov_trace" in trace:
         axes[6].plot(time_min, trace["thermal_voltage_ekf_observer_ekf_cov_trace"], label="thermal EKF covariance trace", color=METHOD_COLOURS["thermal_voltage_ekf_observer"])
+    for method in (
+        "thermal_voltage_ekf_capacity_observer",
+        "thermal_voltage_ekf_temperature_observer",
+        "thermal_voltage_ekf_dynamic_observer",
+        "thermal_voltage_ekf_dynamic_guarded_observer",
+        "thermal_voltage_ekf_dynamic_conservative_observer",
+        "thermal_voltage_ekf_dynamic_wide_observer",
+    ):
+        column = f"{method}_ekf_cov_trace"
+        if column in trace:
+            axes[6].plot(time_min, trace[column], label=f"{method_label(method)} covariance trace", color=METHOD_COLOURS[method])
     if "thermal_voltage_observer_soc_correction" in trace:
         axes[6].plot(time_min, trace["thermal_voltage_observer_soc_correction"], label="thermal SOC correction", color=METHOD_COLOURS["thermal_voltage_observer"])
     if "thermal_voltage_ekf_observer_soc_correction" in trace:
         axes[6].plot(time_min, trace["thermal_voltage_ekf_observer_soc_correction"], label="thermal EKF SOC correction", color=METHOD_COLOURS["thermal_voltage_ekf_observer"])
+    for method in (
+        "thermal_voltage_ekf_capacity_observer",
+        "thermal_voltage_ekf_temperature_observer",
+        "thermal_voltage_ekf_dynamic_observer",
+        "thermal_voltage_ekf_dynamic_guarded_observer",
+        "thermal_voltage_ekf_dynamic_conservative_observer",
+        "thermal_voltage_ekf_dynamic_wide_observer",
+    ):
+        column = f"{method}_soc_correction"
+        if column in trace:
+            axes[6].plot(time_min, trace[column], label=f"{method_label(method)} SOC correction", color=METHOD_COLOURS[method])
     if "global_lpv_residual_observer_soc_correction" in trace:
         axes[6].plot(time_min, trace["global_lpv_residual_observer_soc_correction"], label="global LPV SOC correction", color=METHOD_COLOURS["global_lpv_residual_observer"])
     if "global_lpv_sid_residual_observer_soc_correction" in trace:
@@ -2004,6 +2141,531 @@ def write_ecm_parameter_figures(
     return paths
 
 
+def compute_dynamic_gain_case_diagnostics(
+    *,
+    case: WideBenchmarkCase,
+    config: dict[str, Any],
+    signal: ProfileSignal,
+    truth: dict[str, Any],
+    traces: dict[str, dict[str, np.ndarray] | None],
+) -> list[dict[str, Any]]:
+    """Compute per-case dynamic-gain boundary diagnostics from in-memory traces."""
+
+    diagnostic_config = config.get("dynamic_gain_diagnostics", {})
+    lower_tolerance = float(diagnostic_config.get("lower_bound_tolerance", 1.0e-9))
+    reference_lower_bound = float(
+        diagnostic_config.get("reference_lower_bound", 0.7)
+    )
+    min_abs_delta_current_a = float(
+        diagnostic_config.get("min_abs_delta_current_a", MIN_DYNAMIC_CURRENT_A)
+    )
+    time_s = np.asarray(signal.time_s, dtype=float)
+    interval_s = sample_interval_weights(time_s)
+    true_soc = np.asarray(truth["true_soc"], dtype=float)
+    thermal_trace = traces.get("thermal_voltage_observer")
+    thermal_soc_rmse = float("nan")
+    thermal_voltage_rmse = float("nan")
+    if thermal_trace is not None:
+        thermal_soc_rmse = rmse(np.asarray(thermal_trace["soc_hat"], dtype=float) - true_soc)
+        thermal_voltage_rmse = rmse(
+            np.asarray(thermal_trace["voltage_residual_v"], dtype=float)
+        )
+
+    rows: list[dict[str, Any]] = []
+    for method in config["methods"]:
+        method = str(method)
+        if not method_is_dynamic_gain_ekf(config, method):
+            continue
+        trace = traces.get(method)
+        if trace is None or "ekf_dynamic_gain" not in trace:
+            continue
+        method_config = thermal_lpv_ekf_config_for_method(config, method)
+        dynamic_bounds = method_config.get("dynamic_gain_bounds", (0.7, 1.5))
+        lower_bound = float(dynamic_bounds[0])
+        dynamic_gain = np.asarray(trace["ekf_dynamic_gain"], dtype=float)
+        lower_mask = dynamic_gain <= lower_bound + lower_tolerance
+        below_reference_mask = dynamic_gain < reference_lower_bound - lower_tolerance
+        voltage_residual = np.asarray(trace["voltage_residual_v"], dtype=float)
+        soc_error = np.asarray(trace["soc_hat"], dtype=float) - true_soc
+        delta_current_a = np.asarray(
+            trace.get("delta_current_a", np.zeros_like(dynamic_gain)),
+            dtype=float,
+        )
+        high_dynamic_mask = np.abs(delta_current_a) >= min_abs_delta_current_a
+        lower_duration_s = weighted_duration(lower_mask, interval_s)
+        below_reference_duration_s = weighted_duration(below_reference_mask, interval_s)
+        lower_high_dynamic_duration_s = weighted_duration(
+            lower_mask & high_dynamic_mask,
+            interval_s,
+        )
+        lower_static_duration_s = weighted_duration(
+            lower_mask & np.logical_not(high_dynamic_mask),
+            interval_s,
+        )
+        total_duration_s = float(np.sum(interval_s))
+        lower_high_dynamic_share = safe_fraction(
+            lower_high_dynamic_duration_s,
+            lower_duration_s,
+        )
+        lower_static_share = safe_fraction(lower_static_duration_s, lower_duration_s)
+        method_soc_rmse = rmse(soc_error)
+        method_voltage_rmse = rmse(voltage_residual)
+        soc_improvement = (
+            thermal_soc_rmse - method_soc_rmse if np.isfinite(thermal_soc_rmse) else np.nan
+        )
+        voltage_improvement = (
+            thermal_voltage_rmse - method_voltage_rmse
+            if np.isfinite(thermal_voltage_rmse)
+            else np.nan
+        )
+        rows.append(
+            {
+                "case_id": case.case_id,
+                "method": method,
+                "suite": case.suite,
+                "profile": case.profile_name,
+                "truth_temperature_c": float(case.temperature_c),
+                "initial_soc_error_requested": float(case.initial_soc_error),
+                "observer_temperature_bias_k": float(case.observer_temperature_bias_k),
+                "voltage_noise_std_v": float(case.voltage_noise_std_v),
+                "current_bias_c_rate": float(case.current_bias_c_rate),
+                "capacity_scale": float(case.capacity_scale),
+                "lli_initial_soc_offset": float(case.lli_initial_soc_offset),
+                "resistance_scale": float(case.resistance_scale),
+                "dynamic_gain_lower_bound": lower_bound,
+                "dynamic_gain_upper_bound": float(dynamic_bounds[1]),
+                "dynamic_gain_min": finite_nanmin(dynamic_gain),
+                "dynamic_gain_max": finite_nanmax(dynamic_gain),
+                "dynamic_gain_final": float(dynamic_gain[-1]),
+                "state_clip_count": int(
+                    np.asarray(
+                        trace.get("ekf_state_limit_count", np.array([0])),
+                        dtype=int,
+                    )[-1]
+                ),
+                "lower_bound_hit_count": int(np.count_nonzero(lower_mask)),
+                "lower_bound_time_fraction": safe_fraction(
+                    lower_duration_s,
+                    total_duration_s,
+                ),
+                "below_reference_0p7_time_fraction": safe_fraction(
+                    below_reference_duration_s,
+                    total_duration_s,
+                ),
+                "longest_lower_bound_s": longest_true_duration(lower_mask, interval_s),
+                "lower_bound_high_dynamic_share": lower_high_dynamic_share,
+                "lower_bound_static_share": lower_static_share,
+                "overall_soc_rmse": method_soc_rmse,
+                "overall_voltage_rmse_v": method_voltage_rmse,
+                "lower_bound_soc_rmse": masked_rmse(soc_error, lower_mask),
+                "lower_bound_voltage_rmse_v": masked_rmse(voltage_residual, lower_mask),
+                "nonlower_bound_soc_rmse": masked_rmse(
+                    soc_error,
+                    np.logical_not(lower_mask),
+                ),
+                "nonlower_bound_voltage_rmse_v": masked_rmse(
+                    voltage_residual,
+                    np.logical_not(lower_mask),
+                ),
+                "soc_rmse_improvement_vs_thermal": float(soc_improvement),
+                "voltage_rmse_improvement_vs_thermal_v": float(voltage_improvement),
+                "clip_explainability": classify_dynamic_gain_clip(
+                    lower_bound_time_fraction=safe_fraction(
+                        lower_duration_s,
+                        total_duration_s,
+                    ),
+                    lower_bound_high_dynamic_share=lower_high_dynamic_share,
+                    lower_bound_static_share=lower_static_share,
+                    soc_improvement=soc_improvement,
+                    voltage_improvement=voltage_improvement,
+                ),
+            }
+        )
+    return rows
+
+
+def write_dynamic_gain_diagnostics(
+    *,
+    diagnostic_rows: list[dict[str, Any]],
+    summary_rows: pd.DataFrame,
+    config: dict[str, Any],
+    report_dir: Path,
+    repo_root: Path,
+    run_set: str,
+) -> dict[str, Any]:
+    """Write dynamic-gain case diagnostics, grouped summaries, and markdown report."""
+
+    case_csv = report_dir / "dynamic_gain_clip_diagnostics.csv"
+    group_csv = report_dir / "dynamic_gain_clip_group_summary.csv"
+    report_path = report_dir / "dynamic_gain_clip_report.md"
+    diagnostic_frame = pd.DataFrame(diagnostic_rows)
+    diagnostic_frame.to_csv(case_csv, index=False)
+    if diagnostic_frame.empty:
+        group_frame = pd.DataFrame()
+    else:
+        group_frame = build_dynamic_gain_group_summary(diagnostic_frame)
+    group_frame.to_csv(group_csv, index=False)
+    method_gate_rows = build_dynamic_gain_gate_summary(summary_rows, config)
+    write_dynamic_gain_clip_report(
+        diagnostic_frame=diagnostic_frame,
+        group_frame=group_frame,
+        method_gate_rows=method_gate_rows,
+        report_path=report_path,
+        case_csv=case_csv,
+        group_csv=group_csv,
+        repo_root=repo_root,
+        run_set=run_set,
+    )
+    return {
+        "case_csv": case_csv,
+        "group_csv": group_csv,
+        "report_path": report_path,
+        "summary": {
+            "case_row_count": int(len(diagnostic_frame)),
+            "group_row_count": int(len(group_frame)),
+            "method_gate_summary": method_gate_rows,
+        },
+    }
+
+
+def build_dynamic_gain_group_summary(frame: pd.DataFrame) -> pd.DataFrame:
+    """Aggregate case diagnostics by method, suite, profile, temperature, and initial error."""
+
+    group_columns = [
+        "method",
+        "suite",
+        "profile",
+        "truth_temperature_c",
+        "initial_soc_error_requested",
+    ]
+    rows = []
+    for key, group in frame.groupby(group_columns, dropna=False):
+        prefix = dict(zip(group_columns, key))
+        rows.append(
+            {
+                **prefix,
+                "case_count": int(len(group)),
+                "state_clip_count_sum": int(group["state_clip_count"].sum()),
+                "state_clip_count_max": int(group["state_clip_count"].max()),
+                "median_lower_bound_time_fraction": nanmedian(
+                    group["lower_bound_time_fraction"]
+                ),
+                "max_longest_lower_bound_s": finite_nanmax(
+                    group["longest_lower_bound_s"].to_numpy(dtype=float)
+                ),
+                "median_lower_bound_high_dynamic_share": nanmedian(
+                    group["lower_bound_high_dynamic_share"]
+                ),
+                "median_lower_bound_static_share": nanmedian(
+                    group["lower_bound_static_share"]
+                ),
+                "median_lower_bound_voltage_rmse_v": nanmedian(
+                    group["lower_bound_voltage_rmse_v"]
+                ),
+                "median_lower_bound_soc_rmse": nanmedian(
+                    group["lower_bound_soc_rmse"]
+                ),
+                "median_soc_rmse_improvement_vs_thermal": nanmedian(
+                    group["soc_rmse_improvement_vs_thermal"]
+                ),
+                "median_voltage_rmse_improvement_vs_thermal_v": nanmedian(
+                    group["voltage_rmse_improvement_vs_thermal_v"]
+                ),
+                "below_reference_0p7_case_count": int(
+                    (group["below_reference_0p7_time_fraction"] > 0.0).sum()
+                ),
+                "dominant_clip_explainability": dominant_label(
+                    group["clip_explainability"]
+                ),
+            }
+        )
+    return pd.DataFrame(rows)
+
+
+def build_dynamic_gain_gate_summary(
+    summary_rows: pd.DataFrame,
+    config: dict[str, Any],
+) -> list[dict[str, Any]]:
+    """Summarize Stage16 full/pilot acceptance gates for dynamic-gain methods."""
+
+    if summary_rows.empty or "success" not in summary_rows:
+        return []
+    successful = summary_rows[
+        (summary_rows["success"] == True) & (summary_rows["method"] != "all")
+    ].copy()
+    thermal = successful[successful["method"] == "thermal_voltage_observer"]
+    if thermal.empty:
+        return []
+    thermal_soc = float(thermal["soc_rmse"].median())
+    thermal_voltage = float(thermal["voltage_rmse_v"].median())
+    thermal_warning_count = int(thermal["warning"].sum())
+    rows = []
+    for method in config["methods"]:
+        method = str(method)
+        if not method_is_dynamic_gain_ekf(config, method):
+            continue
+        group = successful[successful["method"] == method]
+        if group.empty:
+            continue
+        soc_rmse = float(group["soc_rmse"].median())
+        voltage_rmse = float(group["voltage_rmse_v"].median())
+        warning_count = int(group["warning"].sum())
+        fallback_count = int(group.get("ekf_fallback_count", pd.Series([0])).max())
+        soc_improvement_ratio = safe_fraction(thermal_soc - soc_rmse, thermal_soc)
+        voltage_degradation_ratio = safe_fraction(
+            voltage_rmse - thermal_voltage,
+            thermal_voltage,
+        )
+        passes_soc = bool(soc_improvement_ratio >= 0.05)
+        passes_voltage = bool(voltage_degradation_ratio <= 0.10)
+        passes_warning = bool(warning_count <= thermal_warning_count)
+        passes_fallback = bool(fallback_count == 0)
+        rows.append(
+            {
+                "method": method,
+                "case_count": int(len(group)),
+                "warning_count": warning_count,
+                "median_soc_rmse": soc_rmse,
+                "median_voltage_rmse_v": voltage_rmse,
+                "soc_improvement_ratio_vs_thermal": float(soc_improvement_ratio),
+                "voltage_degradation_ratio_vs_thermal": float(
+                    voltage_degradation_ratio
+                ),
+                "max_state_clip_count": int(
+                    group.get("ekf_state_limit_count", pd.Series([0])).max()
+                ),
+                "max_fallback_count": fallback_count,
+                "min_dynamic_gain": finite_nanmin(
+                    group.get("ekf_min_dynamic_gain", pd.Series([np.nan])).to_numpy(
+                        dtype=float
+                    )
+                ),
+                "max_dynamic_gain": finite_nanmax(
+                    group.get("ekf_max_dynamic_gain", pd.Series([np.nan])).to_numpy(
+                        dtype=float
+                    )
+                ),
+                "passes_soc_gate": passes_soc,
+                "passes_voltage_gate": passes_voltage,
+                "passes_warning_gate": passes_warning,
+                "passes_fallback_gate": passes_fallback,
+                "passes_all_metric_gates": bool(
+                    passes_soc and passes_voltage and passes_warning and passes_fallback
+                ),
+            }
+        )
+    return rows
+
+
+def write_dynamic_gain_clip_report(
+    *,
+    diagnostic_frame: pd.DataFrame,
+    group_frame: pd.DataFrame,
+    method_gate_rows: list[dict[str, Any]],
+    report_path: Path,
+    case_csv: Path,
+    group_csv: Path,
+    repo_root: Path,
+    run_set: str,
+) -> None:
+    """Write a concise markdown interpretation of dynamic-gain boundary behavior."""
+
+    lines = [
+        f"# Dynamic Gain Clip Diagnostics ({run_set})",
+        "",
+        f"Generated: {datetime.now().isoformat(timespec='seconds')}",
+        "",
+        "## Inputs",
+        "",
+        f"- Case diagnostics: `{relpath(case_csv, repo_root)}`",
+        f"- Group summary: `{relpath(group_csv, repo_root)}`",
+        "- `dynamic_gain` is interpreted as an empirical dynamic-polarization mismatch gain, not a resistance or SOH identifier.",
+        "",
+        "## Metric Gates",
+        "",
+        markdown_table(
+            method_gate_rows,
+            [
+                "method",
+                "case_count",
+                "warning_count",
+                "median_soc_rmse",
+                "median_voltage_rmse_v",
+                "soc_improvement_ratio_vs_thermal",
+                "voltage_degradation_ratio_vs_thermal",
+                "max_state_clip_count",
+                "max_fallback_count",
+                "min_dynamic_gain",
+                "max_dynamic_gain",
+                "passes_all_metric_gates",
+            ],
+        ),
+        "",
+        "## Clip Explainability Summary",
+        "",
+    ]
+    if diagnostic_frame.empty:
+        lines.append("_No dynamic-gain methods were run._")
+    else:
+        explainability = (
+            diagnostic_frame.groupby(["method", "clip_explainability"])
+            .size()
+            .reset_index(name="case_count")
+            .to_dict("records")
+        )
+        lines.append(
+            markdown_table(
+                explainability,
+                ["method", "clip_explainability", "case_count"],
+            )
+        )
+        lines.extend(["", "## Group Summary", ""])
+        lines.append(
+            markdown_table(
+                group_frame.to_dict("records"),
+                [
+                    "method",
+                    "suite",
+                    "profile",
+                    "truth_temperature_c",
+                    "initial_soc_error_requested",
+                    "case_count",
+                    "state_clip_count_sum",
+                    "median_lower_bound_time_fraction",
+                    "max_longest_lower_bound_s",
+                    "median_lower_bound_high_dynamic_share",
+                    "median_lower_bound_static_share",
+                    "below_reference_0p7_case_count",
+                    "dominant_clip_explainability",
+                ],
+            )
+        )
+        lines.extend(["", "## Decision Notes", ""])
+        lines.extend(dynamic_gain_decision_notes(diagnostic_frame, method_gate_rows))
+    report_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def dynamic_gain_decision_notes(
+    diagnostic_frame: pd.DataFrame,
+    method_gate_rows: list[dict[str, Any]],
+) -> list[str]:
+    """Return markdown notes applying the configured decision rule."""
+
+    notes: list[str] = []
+    gate_by_method = {str(row["method"]): row for row in method_gate_rows}
+    for method, group in diagnostic_frame.groupby("method"):
+        gate = gate_by_method.get(str(method), {})
+        passes_gates = bool(gate.get("passes_all_metric_gates", False))
+        static_case_count = int(
+            (group["clip_explainability"] == "static_or_rest_saturation").sum()
+        )
+        no_gain_case_count = int(
+            (group["clip_explainability"] == "saturation_without_metric_gain").sum()
+        )
+        below_reference_count = int(
+            (group["below_reference_0p7_time_fraction"] > 0.0).sum()
+        )
+        if "wide" in str(method) and below_reference_count > 0:
+            conclusion = (
+                "diagnostic only: the wide-bound run shows demand below 0.7, "
+                "so do not promote it directly."
+            )
+        elif passes_gates and static_case_count == 0 and no_gain_case_count == 0:
+            conclusion = "passes metric gates and clip behavior is explainable."
+        elif passes_gates:
+            conclusion = (
+                "passes metric gates but still needs clip review before mainline promotion."
+            )
+        else:
+            conclusion = "does not pass all metric gates."
+        notes.append(
+            "- "
+            f"`{method}`: {conclusion} "
+            f"static/rest saturation cases={static_case_count}, "
+            f"no-gain saturation cases={no_gain_case_count}, "
+            f"below-0.7 cases={below_reference_count}."
+        )
+    return notes
+
+
+def method_is_dynamic_gain_ekf(config: dict[str, Any], method: str) -> bool:
+    values = thermal_lpv_ekf_config_for_method(config, method)
+    return str(values.get("adaptive_state", "none")) == "dynamic_gain"
+
+
+def sample_interval_weights(time_s: np.ndarray) -> np.ndarray:
+    time = np.asarray(time_s, dtype=float)
+    if time.size == 0:
+        return np.asarray([], dtype=float)
+    weights = np.zeros_like(time, dtype=float)
+    if time.size > 1:
+        weights[1:] = np.maximum(np.diff(time), 0.0)
+    return weights
+
+
+def weighted_duration(mask: np.ndarray, interval_s: np.ndarray) -> float:
+    mask_array = np.asarray(mask, dtype=bool)
+    weights = np.asarray(interval_s, dtype=float)
+    if mask_array.size == 0 or weights.size == 0:
+        return 0.0
+    return float(np.sum(weights[mask_array]))
+
+
+def longest_true_duration(mask: np.ndarray, interval_s: np.ndarray) -> float:
+    mask_array = np.asarray(mask, dtype=bool)
+    weights = np.asarray(interval_s, dtype=float)
+    best = 0.0
+    current = 0.0
+    for is_true, weight in zip(mask_array, weights):
+        if is_true:
+            current += float(weight)
+            best = max(best, current)
+        else:
+            current = 0.0
+    return float(best)
+
+
+def masked_rmse(values: np.ndarray, mask: np.ndarray) -> float:
+    values_array = np.asarray(values, dtype=float)
+    mask_array = np.asarray(mask, dtype=bool)
+    if values_array.size == 0 or not np.any(mask_array):
+        return float("nan")
+    return rmse(values_array[mask_array])
+
+
+def safe_fraction(numerator: float, denominator: float) -> float:
+    if not np.isfinite(numerator) or not np.isfinite(denominator) or denominator <= 0.0:
+        return 0.0
+    return float(numerator / denominator)
+
+
+def classify_dynamic_gain_clip(
+    *,
+    lower_bound_time_fraction: float,
+    lower_bound_high_dynamic_share: float,
+    lower_bound_static_share: float,
+    soc_improvement: float,
+    voltage_improvement: float,
+) -> str:
+    if lower_bound_time_fraction <= 0.0:
+        return "no_lower_bound_contact"
+    improves_both = bool(soc_improvement > 0.0 and voltage_improvement > 0.0)
+    if lower_bound_high_dynamic_share >= 0.67 and improves_both:
+        return "explainable_dynamic_contact"
+    if lower_bound_static_share > 0.33:
+        return "static_or_rest_saturation"
+    if not improves_both:
+        return "saturation_without_metric_gain"
+    return "mixed_contact"
+
+
+def dominant_label(values: pd.Series) -> str:
+    if values.empty:
+        return ""
+    counts = values.astype(str).value_counts()
+    return str(counts.index[0]) if not counts.empty else ""
+
+
 def build_summaries(
     rows: pd.DataFrame,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
@@ -2037,10 +2699,35 @@ def summary_row(prefix: dict[str, Any], group: pd.DataFrame) -> dict[str, Any]:
         "max_ecm_parameter_clip_count": int(group["ecm_parameter_clip_count"].max()),
         "max_ekf_cov_trace": finite_nanmax(group["ekf_max_cov_trace"].to_numpy(dtype=float)),
         "max_ekf_fallback_count": int(group.get("ekf_fallback_count", pd.Series([0])).max()),
+        "max_ekf_state_limit_count": int(
+            group.get("ekf_state_limit_count", pd.Series([0])).max()
+        ),
         "max_abs_ekf_voltage_bias_v": finite_nanmax(
             group.get("ekf_max_abs_voltage_bias_v", pd.Series([np.nan])).to_numpy(
                 dtype=float
             )
+        ),
+        "max_abs_ekf_temperature_bias_k": finite_nanmax(
+            group.get(
+                "ekf_max_abs_temperature_bias_k",
+                pd.Series([np.nan]),
+            ).to_numpy(dtype=float)
+        ),
+        "min_ekf_capacity_scale_hat": finite_nanmin(
+            group.get("ekf_min_capacity_scale_hat", pd.Series([np.nan])).to_numpy(
+                dtype=float
+            )
+        ),
+        "max_ekf_capacity_scale_hat": finite_nanmax(
+            group.get("ekf_max_capacity_scale_hat", pd.Series([np.nan])).to_numpy(
+                dtype=float
+            )
+        ),
+        "min_ekf_dynamic_gain": finite_nanmin(
+            group.get("ekf_min_dynamic_gain", pd.Series([np.nan])).to_numpy(dtype=float)
+        ),
+        "max_ekf_dynamic_gain": finite_nanmax(
+            group.get("ekf_max_dynamic_gain", pd.Series([np.nan])).to_numpy(dtype=float)
         ),
     }
 
@@ -2074,8 +2761,9 @@ def write_markdown_report(
     method_summary: list[dict[str, Any]],
     suite_summary: list[dict[str, Any]],
     pair_summary: dict[str, Any],
-    ecm_params: ECM2RCParameterTable,
+    ecm_params: ECM2RCParameterTable | None,
     figure_paths: dict[str, list[Path]],
+    dynamic_gain_report_path: Path | None,
     run_set: str,
     report_dir: Path,
 ) -> Path:
@@ -2095,6 +2783,26 @@ def write_markdown_report(
     fresh_thermal_max_lpv_clip = (
         int(fresh_thermal["lpv_clip_count"].max()) if not fresh_thermal.empty else 0
     )
+    ecm_scope_line = (
+        "- Academic simplified baseline: 2RC Thevenin ECM + EKF calibrated from HPPC-style DFN traces."
+        if ecm_params is not None
+        else "- ECM+EKF is excluded from this run; historical Stage 12C ECM code and reports are retained for reproduction."
+    )
+    if ecm_params is not None:
+        ecm_section = markdown_table(
+            [
+                {
+                    "source": ecm_params.metadata.get("source", ""),
+                    "fidelity": ecm_params.metadata.get("fidelity", ""),
+                    "solver": ecm_params.metadata.get("solver", ""),
+                    "fit_record_count": ecm_params.metadata.get("fit_record_count", ""),
+                    "nominal_capacity_ah": ecm_params.nominal_capacity_ah,
+                }
+            ],
+            ["source", "fidelity", "solver", "fit_record_count", "nominal_capacity_ah"],
+        )
+    else:
+        ecm_section = "_Not run in this configuration._"
     lines = [
         f"# Stage 12C Wide SOC Benchmark ({run_set})",
         "",
@@ -2104,7 +2812,8 @@ def write_markdown_report(
         "",
         "- Truth: Chen2020 lumped-thermal DFN generated from in-repo current profiles.",
         "- Mainline: thermal LPV voltage observer with nominal-capacity SOC integration and voltage residual correction.",
-        "- Academic simplified baseline: 2RC Thevenin ECM + EKF calibrated from HPPC-style DFN traces.",
+        ecm_scope_line,
+        "- EKF candidates: terminal-voltage EKF with optional one-at-a-time slow adaptive states.",
         "- SOC residual compensation is intentionally excluded.",
         "",
         "## Counts",
@@ -2117,18 +2826,7 @@ def write_markdown_report(
         "",
         "## ECM Calibration",
         "",
-        markdown_table(
-            [
-                {
-                    "source": ecm_params.metadata.get("source", ""),
-                    "fidelity": ecm_params.metadata.get("fidelity", ""),
-                    "solver": ecm_params.metadata.get("solver", ""),
-                    "fit_record_count": ecm_params.metadata.get("fit_record_count", ""),
-                    "nominal_capacity_ah": ecm_params.nominal_capacity_ah,
-                }
-            ],
-            ["source", "fidelity", "solver", "fit_record_count", "nominal_capacity_ah"],
-        ),
+        ecm_section,
         "",
         "## Method Summary",
         "",
@@ -2146,13 +2844,25 @@ def write_markdown_report(
                 "max_ecm_parameter_clip_count",
                 "max_ekf_cov_trace",
                 "max_ekf_fallback_count",
+                "max_ekf_state_limit_count",
                 "max_abs_ekf_voltage_bias_v",
+                "max_abs_ekf_temperature_bias_k",
+                "min_ekf_capacity_scale_hat",
+                "max_ekf_capacity_scale_hat",
+                "min_ekf_dynamic_gain",
+                "max_ekf_dynamic_gain",
             ],
         ),
         "",
         "## Thermal vs ECM Paired Summary",
         "",
         markdown_table([pair_summary], sorted(pair_summary.keys())),
+        "",
+        "## Dynamic Gain Diagnostics",
+        "",
+        f"- [{dynamic_gain_report_path.name}]({markdown_relpath(dynamic_gain_report_path, report_dir)})"
+        if dynamic_gain_report_path is not None
+        else "_No dynamic-gain diagnostic report._",
         "",
         "## Suite Summary",
         "",
@@ -2170,7 +2880,13 @@ def write_markdown_report(
                 "max_temperature_clip_count",
                 "max_ecm_parameter_clip_count",
                 "max_ekf_fallback_count",
+                "max_ekf_state_limit_count",
                 "max_abs_ekf_voltage_bias_v",
+                "max_abs_ekf_temperature_bias_k",
+                "min_ekf_capacity_scale_hat",
+                "max_ekf_capacity_scale_hat",
+                "min_ekf_dynamic_gain",
+                "max_ekf_dynamic_gain",
             ],
         ),
         "",
@@ -2235,6 +2951,18 @@ def apply_online_settings(
     thermal_online = config.get("thermal_online", {})
     if "temperature_filter_tau_s" in thermal_online and hasattr(model, "temperature_filter_tau_s"):
         model.temperature_filter_tau_s = float(thermal_online["temperature_filter_tau_s"])
+
+
+def thermal_lpv_ekf_config_for_method(
+    config: dict[str, Any],
+    method: str,
+) -> dict[str, Any]:
+    """Return base EKF settings plus a method-specific variant override."""
+
+    values = dict(config.get("thermal_lpv_ekf", {}))
+    variants = config.get("thermal_lpv_ekf_variants", {})
+    values.update(dict(variants.get(str(method), {})))
+    return values
 
 
 def apply_voltage_noise(
@@ -2404,6 +3132,30 @@ def finite_nanmax(values: Any) -> float:
     return float(np.max(finite))
 
 
+def finite_nanmin(values: Any) -> float:
+    array = np.asarray(values, dtype=float)
+    finite = array[np.isfinite(array)]
+    if finite.size == 0:
+        return float("nan")
+    return float(np.min(finite))
+
+
+def finite_nanmedian(values: Any) -> float:
+    array = np.asarray(values, dtype=float)
+    finite = array[np.isfinite(array)]
+    if finite.size == 0:
+        return float("nan")
+    return float(np.median(finite))
+
+
+def finite_nanpercentile(values: Any, percentile: float) -> float:
+    array = np.asarray(values, dtype=float)
+    finite = array[np.isfinite(array)]
+    if finite.size == 0:
+        return float("nan")
+    return float(np.percentile(finite, percentile))
+
+
 def temperature_tag(temperature_k: float) -> str:
     return f"temp_{float(temperature_k):.2f}".replace(".", "p")
 
@@ -2424,6 +3176,12 @@ def method_label(method: str) -> str:
         "isothermal_voltage_observer": "isothermal",
         "thermal_voltage_observer": "thermal LPV",
         "thermal_voltage_ekf_observer": "thermal LPV+EKF",
+        "thermal_voltage_ekf_capacity_observer": "thermal LPV+EKF capacity",
+        "thermal_voltage_ekf_temperature_observer": "thermal LPV+EKF temp-bias",
+        "thermal_voltage_ekf_dynamic_observer": "thermal LPV+EKF dynamic-gain",
+        "thermal_voltage_ekf_dynamic_guarded_observer": "thermal LPV+EKF dynamic guarded",
+        "thermal_voltage_ekf_dynamic_conservative_observer": "thermal LPV+EKF dynamic conservative",
+        "thermal_voltage_ekf_dynamic_wide_observer": "thermal LPV+EKF dynamic wide",
         "global_lpv_residual_observer": "global LPV residual",
         "global_lpv_sid_residual_observer": "global LPV-SID residual",
         "global_lpv_sid_strict_residual_observer": "strict LPV-SID residual",
