@@ -2,6 +2,8 @@
 
 更新时间：2026-05-20
 
+> **仓库内容说明（2026-12-25 校订）**：本仓库只提交源码、配置、日志、文档与专利附图；`data/`、`models/`、`reports/` 下由实验脚本生成的频响数据、ROM/LPV 模型产物和阶段报告**未随仓库提交**（仅保留 `.gitkeep`，见 `.gitignore` 与 `docs/environment.md`）。因此下文以反引号引用的 `reports/...`、`models/...` 路径是实验在本地产出时的路径，克隆仓库后需要先按对应脚本重跑，文件才会出现；论文/专利中引用的数值来自作者本地完整产物目录。
+
 ## 1. 项目定位
 
 本项目围绕锂离子电池 P2D/DFN 物理模型，构建可在线运行的 SOC 估计与端电压预测方法。当前主线不是直接在线求解完整 DFN，而是：
@@ -361,4 +363,4 @@ Stage 13 aging full 结果如需作为当前结论引用，应先重新生成：
 .\.venv\Scripts\python scripts\run_stage13_thermal_aging_mismatch.py --no-trace --fail-fast
 ```
 
-长耗时频响数据和模型产物已经保留在 `data/` 和 `models/` 中；常规复查通常不需要重新跑 Stage 3 或 Stage 11 frequency response。
+频响数据、模型产物和阶段报告属于本地实验产物，**未纳入本仓库版本控制**（见文首说明与 `.gitignore`/`docs/environment.md`）。克隆仓库后如需复查 Stage 3/11 及后续阶段，要先按对应脚本重新生成这些产物（或向作者索取归档数据与模型）；不能在空仓库上直接跳过 Stage 3/11 做常规复查。
